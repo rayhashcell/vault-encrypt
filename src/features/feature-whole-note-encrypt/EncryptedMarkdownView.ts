@@ -14,12 +14,12 @@ export class EncryptedMarkdownView extends MarkdownView {
 
 	passwordAndHint : PasswordAndHint | null = null;
 	encryptedData : FileData | null = null;
-	cachedUnencryptedData : string = '';
-	dataWasChangedSinceLastSave = false;
+	private savedText = '';
+	private pendingSave: Promise<void> | null = null;
+	private ciphertextForSave: string | null = null;
 	
 	isSavingEnabled = false;
 	isLoadingFileInProgress = false;
-	isSavingInProgress = false;
 	
 	override allowNoFile = false;
 
@@ -63,7 +63,11 @@ export class EncryptedMarkdownView extends MarkdownView {
 		this.setViewBusy( true );
 		try{
 
-			this.setUnencryptedViewData('', true);
+			this.isSavingEnabled = false;
+			this.passwordAndHint = null;
+			this.encryptedData = null;
+			this.savedText = '';
+			super.setViewData('', true);
 
 			if (!this.app.workspace.layoutReady ){
 				this.leaf.detach();
@@ -71,8 +75,8 @@ export class EncryptedMarkdownView extends MarkdownView {
 			};
 
 			const fileContents = await this.app.vault.read( file );
-			this.encryptedData = JsonFileEncoding.decode( fileContents );
-			if ( !FileDataHelper.isSupported( this.encryptedData ) ){
+			this.encryptedData = JsonFileEncoding.tryDecode(fileContents);
+			if ( !this.encryptedData || !FileDataHelper.isSupported(this.encryptedData) ){
 				new Notice('Unsupported encrypted file format.');
 				this.leaf.detach();
 				return;
@@ -175,16 +179,17 @@ export class EncryptedMarkdownView extends MarkdownView {
 				}
 			}
 
-			this.setUnencryptedViewData( decryptedText, false );
+			this.savedText = decryptedText;
+			super.setViewData(decryptedText, false);
 			
 			
 			this.isLoadingFileInProgress = true;
 			try{
 				this.origFile = file;
 				await super.onLoadFile(file);
+				this.isSavingEnabled = true;
 			}finally{
 				this.isLoadingFileInProgress = false;
-				this.isSavingEnabled = true; // allow saving after the file is loaded with a password
 			}
 
 		}finally{
@@ -213,11 +218,6 @@ export class EncryptedMarkdownView extends MarkdownView {
 			return;
 		}
 		
-		if (this.isSavingInProgress){
-			DevConsole.info( 'Saving is in progress, but forcing another save because the file is being unloaded' );
-			this.isSavingInProgress = false;
-			this.dataWasChangedSinceLastSave = true;
-		}
 		await super.onUnloadFile(file);
 	}    
 	
@@ -233,155 +233,112 @@ export class EncryptedMarkdownView extends MarkdownView {
 	}    
 
 
-	private getUnencryptedViewData(): string {
-		return super.getViewData();
-	}
-
 	override getViewData(): string {
-		// something is reading the data.. maybe to save it
-
-		if (this.isSavingInProgress) {
-			if ( this.encryptedData == null ) {
-				throw new Error('encryptedData is unexpectedly null');
-			}
-			// return the encrypted data which should have just been updated in the save method
-			return JsonFileEncoding.encode( this.encryptedData );
-		}
-		
-		// not saving, so return the unencrypted view data
-		return this.getUnencryptedViewData();
-	}
-
-	private setUnencryptedViewData(data: string, clear: boolean): void {
-		this.cachedUnencryptedData = data;
-		super.setViewData(data, false);
+		return this.ciphertextForSave ?? super.getViewData();
 	}
 
 	override setViewData(data: string, clear: boolean): void {
-		// something is setting the view data, perhaps from reading from the
-		// file... or some other plugin is adding some markdown
-
-		if ( this.file == null ) {
-			DevConsole.info( 'View data will not be set because file is null' )
+		if (!this.file || this.isLoadingFileInProgress) {
 			return;
 		}
 
-		if ( this.isLoadingFileInProgress ){
+		// TextFileView sets its data field before delivering a vault update.
+		// Editor updates (including JSON notes) already contain plaintext.
+		if (data !== this.data) {
+			super.setViewData(data, clear);
 			return;
 		}
 
-		if ( !JsonFileEncoding.isEncoded(data) ){
-			this.setUnencryptedViewData(data, clear);
+		const fileData = JsonFileEncoding.tryDecode(data);
+		if (!fileData || !FileDataHelper.isSupported(fileData) || !this.passwordAndHint) {
+			this.isSavingEnabled = false;
+			new Notice('Unsupported encrypted file format.');
+			this.leaf.detach();
 			return;
 		}
 
-		DevConsole.info( 'View is being set with already encoded data, trying to decode', {
-			dataLength: data.length,
-		} );
-		if (this.passwordAndHint == null){
-			DevConsole.error('passwordAndHint == null');
-			return;
-		}
-		const newEncoded = JsonFileEncoding.decode(data);
-		
-		FileDataHelper.decrypt( newEncoded, this.passwordAndHint.password ).then( decryptedText => {
-			if ( decryptedText == null ){
-				DevConsole.info('View was being set with already encoceded data but the decryption failed, closing view');
-				this.isSavingEnabled = false; // don't overwrite the data when we detach
+		const file = this.file;
+		void FileDataHelper.decrypt(fileData, this.passwordAndHint.password).then(text => {
+			if (file !== this.file || this.data !== data) {
+				return;
+			}
+			if (text === null) {
+				this.isSavingEnabled = false;
+				new Notice('Decryption failed');
 				this.leaf.detach();
 				return;
 			}
-			this.setUnencryptedViewData(decryptedText, clear);
+
+			this.savedText = text;
+			this.encryptedData = fileData;
+			super.setViewData(text, clear);
 		});
-		
 	}
 
 	override async setState(state: any, result: ViewStateResult): Promise<void> {
-		if ( state.mode == 'preview' ){
-			await this.save(); // save before preview
-		}
+		await this.save();
+		const previousFile = this.file;
+		const wasEnabled = this.isSavingEnabled;
 		this.isSavingEnabled = false;
-		try{
+		try {
 			await super.setState(state, result);
-			super.setViewData(this.cachedUnencryptedData, false);
-		}finally{
-			this.isSavingEnabled = true;
+			super.setViewData(this.savedText, false);
+		} finally {
+			if (wasEnabled && previousFile === this.file) this.isSavingEnabled = true;
 		}
 	}
 
-	override async save(clear?: boolean | undefined): Promise<void> {
-		DevConsole.debug('save', { clear });
-		if ( this.isSavingInProgress ) {
-			DevConsole.info('Saving was prevented because another save is in progress, Obsidian will try again later if the content changed.');
+	override async save(clear = false): Promise<void> {
+		await this.saveChanges();
+		if (clear && this.isSavingEnabled) {
+			this.isSavingEnabled = false;
+			this.clear();
+		}
+	}
+
+	private async saveChanges(newPassword?: PasswordAndHint): Promise<void> {
+		while (this.pendingSave) {
+			await this.pendingSave;
+		}
+
+		const credentials = newPassword ?? this.passwordAndHint;
+		if (!this.isSavingEnabled || !this.file || !credentials || !this.canAcceptExtension(this.file.extension)) {
+			if (newPassword) {
+				throw new Error('Encrypted note is no longer open');
+			}
 			return;
 		}
 
-		this.isSavingInProgress = true;
-		this.setViewBusy( true );
-		try{
-			
-			if (this.file == null){
-				DevConsole.info('Saving was prevented beacuse there is no file loaded in the view yet');
-				return;
-			}
-
-			if ( !ENCRYPTED_FILE_EXTENSIONS.includes( this.file.extension ) ){
-				DevConsole.info('Saving was prevented because the file is not an encrypted file');
-				return;
-			}
-
-			if (!this.isSavingEnabled){
-				if (this.passwordAndHint == null){
-					DevConsole.info('Saving was prevented because the file was not yet loaded with a password');
-				}else{
-					DevConsole.info('Saving was prevented because it was explicitly disabled');
-				}
-				return;
-			}
-
-			if (this.passwordAndHint == null){
-				DevConsole.info('Saving was prevented beacuse there is no password set');
-				return;
-			}
-			
-			const unencryptedDataToSave = this.getUnencryptedViewData();
-			
-			if ( JsonFileEncoding.isEncoded( unencryptedDataToSave ) ){
-				// data is already encrypted, protect it from being overwritten
-				DevConsole.info('Saving was prevented beacuse the data was already encoded but it was expected to not be');
-				return;
-			}
-
-			if (
-				!this.dataWasChangedSinceLastSave
-				&& this.cachedUnencryptedData.length == unencryptedDataToSave.length
-				&& this.cachedUnencryptedData == unencryptedDataToSave
-			){
-				DevConsole.info('Saving was prevented because the data was not changed');
-				return;
-			}
-
-			this.setUnencryptedViewData(unencryptedDataToSave, false);
-
-			// build up-to-date encrypted data
-			this.encryptedData = await FileDataHelper.encrypt(
-				this.passwordAndHint.password,
-				this.passwordAndHint.hint,
-				unencryptedDataToSave
-			);
-
-			// call the real save.. which will call getViewData... getViewData will
-			// decide whether to return encrypted or unencrypted data (encrypted
-			// in this case becase this.isSavingInProgress is true)
-			await super.save(clear);
-
-			this.dataWasChangedSinceLastSave = false;
-
-		} finally{
-			this.isSavingInProgress = false;
-			this.setViewBusy( false );
+		this.setViewBusy(true);
+		this.pendingSave = this.persistChanges(this.file, credentials, newPassword !== undefined);
+		try {
+			await this.pendingSave;
+		} finally {
+			this.pendingSave = null;
+			this.setViewBusy(false);
 		}
-		
+	}
+
+	private async persistChanges(file: TFile, credentials: PasswordAndHint, changePassword: boolean): Promise<void> {
+		let text = super.getViewData();
+		while (changePassword || text !== this.savedText) {
+			const encrypted = await FileDataHelper.encrypt(credentials.password, credentials.hint, text);
+			this.ciphertextForSave = JsonFileEncoding.encode(encrypted);
+			try {
+				await super.save(false);
+			} finally {
+				this.ciphertextForSave = null;
+			}
+
+			this.savedText = text;
+			this.encryptedData = encrypted;
+			if (changePassword) {
+				this.passwordAndHint = credentials;
+				SessionPasswordService.putByFile(credentials, file);
+				changePassword = false;
+			}
+			text = super.getViewData();
+		}
 	}
 
 	async lockAndClose() {
@@ -403,7 +360,7 @@ export class EncryptedMarkdownView extends MarkdownView {
 			this.app,
 			t('modal.title.changePasswordForFile', { file: this.file.basename }),
 			true,
-			true,
+			this.pluginSettings.confirmPassword,
 			await SessionPasswordService.peekByFile( this.file ),
 			t
 		);
@@ -411,12 +368,7 @@ export class EncryptedMarkdownView extends MarkdownView {
 		try{
 			const newPwh = await pwm.openAsync();
 
-			this.passwordAndHint = newPwh;
-		
-			SessionPasswordService.putByFile( newPwh, this.file );
-
-			this.dataWasChangedSinceLastSave = true;
-			await this.save();
+			await this.saveChanges(newPwh);
 
 			new Notice( 'Password changed' );
 		}catch(error){

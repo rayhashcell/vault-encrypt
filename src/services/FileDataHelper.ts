@@ -24,9 +24,6 @@ export class FileDataHelper{
 	}
 
 	public static async decrypt( data: FileData, pass:string ) : Promise<string|null>{
-		if ( data.encodedData == '' ){
-			return '';
-		}
 		const crypto = CryptoHelperFactory.BuildFromFileDataOrNull( data );
 		if ( crypto == null ){
 			return null;
@@ -39,25 +36,25 @@ export class FileDataHelper{
 	}
 }
 
-	export class JsonFileEncoding {
+export class JsonFileEncoding {
+	public static encode(data: FileData): string {
+		return JSON.stringify(data, null, 2);
+	}
 
-		public static encode( data: FileData ) : string{
-			return JSON.stringify(data, null, 2);
-		}
-
-	public static isEncoded( text: string ) : boolean {
+	public static tryDecode(text: string): FileData | null {
 		try {
-			JSON.parse( text );
-			return true;
-		} catch ( error ) {
-			return false;
+			return this.decode(text);
+		} catch {
+			return null;
 		}
 	}
 
-		public static decode( encodedText:string ) : FileData {
-			if ( encodedText === '' ){
-				return new FileData( FileDataHelper.DEFAULT_VERSION, '', '' );
+	public static decode(text: string): FileData {
+		const data = JSON.parse(text);
+		if (typeof data?.version !== 'string' || typeof data.hint !== 'string' ||
+			typeof data.encodedData !== 'string' || !data.encodedData.length) {
+			throw new Error('Invalid encrypted file data');
 		}
-		return JSON.parse( encodedText ) as FileData;
+		return data;
 	}
 }

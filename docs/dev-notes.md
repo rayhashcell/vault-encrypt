@@ -23,6 +23,8 @@ The `Publish GitHub Release` workflow builds the plugin and publishes the GitHub
 * `manifest.json`
 * `styles.css`
 
+Publishing stops if the release already exists.
+
 The workflow can also be run manually from GitHub Actions. Leave the version input empty to release `v<package.json version>`, or provide a `v`-prefixed version such as `v2.4.11`.
 
 ## Adding Your Plugin to the Community Plugin List

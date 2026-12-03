@@ -52,7 +52,7 @@ export default class PluginPasswordModal extends Modal {
 
 		/* Main password input*/
 
-		UiHelper.buildPasswordSetting({
+		const passwordSetting = UiHelper.buildPasswordSetting({
 			container: contentEl,
 			tabIndex: 0,
 			name: this.t('modal.password.name'),
@@ -173,7 +173,12 @@ export default class PluginPasswordModal extends Modal {
 		const validate = () : boolean => {
 			this.invalidate();
 
+			passwordSetting.setDesc('');
 			sConfirmPassword.setDesc('');
+			if (this.isEncrypting && password.length === 0) {
+				passwordSetting.setDesc(this.t('modal.validation.passwordRequired'));
+				return false;
+			}
 
 			if ( this.confirmPassword ){
 				if (password != confirmPass){

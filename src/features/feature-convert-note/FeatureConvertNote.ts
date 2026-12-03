@@ -1,7 +1,7 @@
 import VaultEncrypt from "../../main.ts";
 import { IVaultEncryptPluginSettings } from "../../settings/VaultEncryptPluginSettings.ts";
 import { IVaultEncryptPluginFeature } from "../IVaultEncryptPluginFeature.ts";
-import { Notice, TFile, TextFileView } from "obsidian";
+import { Notice, TFile, TextFileView, WorkspaceLeaf } from "obsidian";
 import PluginPasswordModal from "../../PluginPasswordModal.ts";
 import { PasswordAndHint, SessionPasswordService } from "../../services/SessionPasswordService.ts";
 import { FileDataHelper, JsonFileEncoding } from "../../services/FileDataHelper.ts";
@@ -41,7 +41,7 @@ export default class FeatureConvertNote implements IVaultEncryptPluginFeature {
 							item
 								.setTitle('Encrypt note')
 								.setIcon('file-lock-2')
-								.onClick( () => this.processCommandEncryptNote( file ) );
+								.onClick( () => this.convertNote(file) );
 							}
 						);
 					}
@@ -50,7 +50,7 @@ export default class FeatureConvertNote implements IVaultEncryptPluginFeature {
 							item
 								.setTitle('Decrypt note')
 								.setIcon('file')
-								.onClick( () => this.processCommandDecryptNote( file ) );
+								.onClick( () => this.convertNote(file) );
 							}
 						);
 					}
@@ -68,195 +68,140 @@ export default class FeatureConvertNote implements IVaultEncryptPluginFeature {
 		return createTranslator(this.settings.settingsLanguage);
 	}
 
-	private checkCanEncryptFile( file:TFile | null ) : boolean {
-		if ( file == null ){
-			return false;
-		}
-		return file.extension == 'md';
-	}
-
-	private checkCanDecryptFile( file:TFile | null ) : boolean {
-		if ( file == null ){
-			return false;
-		}
-		return ENCRYPTED_FILE_EXTENSIONS.contains( file.extension );
-	}
-
-	private processCommandEncryptNote( file:TFile ){
-		this.getPasswordAndEncryptFile( file ).catch( reason => {
-			if (reason){
-				new Notice(reason, 10000);
-			}
-		});
-	}
-
-	private processCommandDecryptNote( file:TFile ){
-		this.getPasswordAndDecryptFile( file ).catch( reason => {
-			if (reason){
-				new Notice(reason, 10000);
-			}
-		});
-	}
-
-	private processCommandConvertActiveNote( checking: boolean ) : boolean | void {
+	private processCommandConvertActiveNote(checking: boolean): boolean | void {
 		const file = this.plugin.app.workspace.getActiveFile();
-		
-		if (checking){
-			return this.checkCanEncryptFile(file)
-				|| this.checkCanDecryptFile(file)
-			;
+		if (!file || (file.extension !== 'md' && !ENCRYPTED_FILE_EXTENSIONS.includes(file.extension))) {
+			return false;
 		}
+		if (checking) {
+			return true;
+		}
+		void this.convertNote(file);
+	}
 
-		if ( file?.extension == 'md' ){
-			this.getPasswordAndEncryptFile( file ).catch( reason => {
-				if (reason){
-					new Notice(reason, 10000);
+	private async convertNote(file: TFile): Promise<void> {
+		const { vault, workspace, fileManager } = this.plugin.app;
+		const encrypting = file.extension === 'md';
+		const sourcePath = file.path;
+		const targetPath = Utils.getFilePathWithNewExtension(file, encrypting ? ENCRYPTED_FILE_EXTENSION_DEFAULT : 'md');
+		let reopen = false;
+
+		try {
+			if (vault.getAbstractFileByPath(targetPath)) {
+				throw new Error(`File already exists: ${targetPath}`);
+			}
+
+			const leaves: WorkspaceLeaf[] = [];
+			workspace.iterateAllLeaves(leaf => {
+				if (leaf.view instanceof TextFileView && leaf.view.file === file) {
+					leaves.push(leaf);
 				}
 			});
-		}
-
-		if ( file && ENCRYPTED_FILE_EXTENSIONS.contains( file.extension ) ){
-			this.getPasswordAndDecryptFile( file ).catch( reason => {
-				if (reason){
-					new Notice(reason, 10000);
+			for (const leaf of leaves) {
+				const view = leaf.view as TextFileView;
+				if (view instanceof EncryptedMarkdownView) {
+					await view.detachSafely();
+				} else {
+					await view.save();
+					await leaf.setViewState({ type: 'empty' });
+					leaf.detach();
 				}
-			});
+				reopen = true;
+			}
+
+			const original = await vault.read(file);
+			let credentials = await SessionPasswordService.peekByFile(file);
+			if (encrypting) {
+				if (!credentials.password) {
+					credentials = await this.promptPassword(true, credentials);
+				}
+				const encrypted = await FileDataHelper.encrypt(credentials.password, credentials.hint, original);
+				const content = JsonFileEncoding.encode(encrypted);
+				await this.replaceContent(file, sourcePath, original, content);
+				try {
+					await fileManager.renameFile(file, targetPath);
+				} catch (error) {
+					if (file.path === sourcePath) {
+						await this.replaceContent(file, sourcePath, content, original);
+					}
+					throw error;
+				}
+			} else {
+				const encrypted = JsonFileEncoding.decode(original);
+				let plaintext = credentials.password ? await FileDataHelper.decrypt(encrypted, credentials.password) : null;
+				if (plaintext === null) {
+					credentials = await this.promptPassword(false, { password: '', hint: encrypted.hint });
+					plaintext = await FileDataHelper.decrypt(encrypted, credentials.password);
+				}
+				if (plaintext === null) {
+					throw new Error('Decryption failed');
+				}
+
+				if (file.path !== sourcePath || await vault.read(file) !== original) {
+					throw new Error('Note changed during conversion');
+				}
+				try {
+					await fileManager.renameFile(file, targetPath);
+					await this.replaceContent(file, targetPath, original, plaintext);
+				} catch (error) {
+					if (file.path === targetPath) {
+						const current = await vault.read(file);
+						if (current === original || JsonFileEncoding.tryDecode(current)) {
+							await fileManager.renameFile(file, sourcePath);
+						}
+					}
+					throw error;
+				}
+			}
+
+			SessionPasswordService.putByFile(credentials, file);
+			new Notice(encrypting ? 'Note was encrypted' : 'Note was decrypted');
+		} catch (error) {
+			if (error) {
+				new Notice(String(error), 10000);
+			}
+		} finally {
+			if (reopen) {
+				await workspace.getLeaf(true).openFile(file);
+			}
 		}
 	}
 
-	private async getPasswordAndEncryptFile( file:TFile ) {
-
-		if ( !this.checkCanEncryptFile(file) ) {
-			throw new Error( 'Unable to encrypt file' );
-		}
-
-		try{
-
-			// try to get password from session password service
-			let password = await SessionPasswordService.peekByFile( file );
-
-			if ( password.password == '' ){
-				// ask for password
-				const t = this.t();
-				const pm = new PluginPasswordModal(
-					this.plugin.app,
-					t('modal.title.encryptNote'),
-					true,
-					true,
-					password,
-					t
-				);
-				password = await pm.openAsync();
-			}
-
-			const encryptedFileContent = await this.encryptFile(file, password);
-
-			await this.closeUpdateRememberPasswordThenReopen(
-				file,
-				ENCRYPTED_FILE_EXTENSION_DEFAULT,
-				encryptedFileContent,
-				password
-			);
-			
-			new Notice( '🛡️ Note was encrypted 🛡️' );
-
-		}catch( error ){
-			if (error){
-				new Notice(error, 10000);
-			}
-		}
-	}
-
-	private async getPasswordAndDecryptFile( file:TFile ) {
-		if ( !this.checkCanDecryptFile(file) ) {
-			throw new Error( 'Unable to decrypt file' );
-		}
-
-		let passwordAndHint = await SessionPasswordService.peekByFile( file );
-		if ( passwordAndHint.password != '' ){
-			// try to decrypt using saved password
-			const decryptedContent = await this.decryptFile( file, passwordAndHint.password );
-			if (decryptedContent != null){
-				// update file
-				await this.closeUpdateRememberPasswordThenReopen( file, 'md', decryptedContent, passwordAndHint );
-				return;
-			}
-		}
-		
-		// fetch from user
-		const encryptedFileContent = await this.plugin.app.vault.read( file );
-		const encryptedData = JsonFileEncoding.decode( encryptedFileContent );
-
+	private promptPassword(encrypting: boolean, defaults: PasswordAndHint): Promise<PasswordAndHint> {
 		const t = this.t();
-		const pwm = new PluginPasswordModal(
-			this.plugin.app,
-			t('modal.title.decryptNote'),
-			false,
-			false,
-			{ password: '', hint: encryptedData.hint },
-			t
-		);
-		try{
-			passwordAndHint = await pwm.openAsync();
-			
-			if (!pwm.resultConfirmed){
-				return;
-			}
-			
-			const content = await this.decryptFile( file, passwordAndHint.password );
-			if ( content == null ){
-				throw new Error('Decryption failed');
-			}
-
-			await this.closeUpdateRememberPasswordThenReopen( file, 'md', content, passwordAndHint );
-
-			new Notice( '🔓 Note was decrypted 🔓' );
-
-		}catch(error){
-			if (error){
-				new Notice(error, 10000);
-			}
-		}
+		return new PluginPasswordModal(
+			this.plugin.app, t(encrypting ? 'modal.title.encryptNote' : 'modal.title.decryptNote'),
+			encrypting, encrypting && this.settings.confirmPassword, defaults, t
+		).openAsync();
 	}
 
-	private async closeUpdateRememberPasswordThenReopen( file:TFile, newFileExtension: string, content: string, pw:PasswordAndHint ) {
-		
-		let didDetach = false;
-		const detachPromises: Promise<void>[] = [];
+	private async replaceContent(file: TFile, path: string, original: string, next: string): Promise<void> {
+		const { vault } = this.plugin.app;
+		let startedWrite = false;
+		const replace = (current: string) => {
+			if (file.path !== path || current !== original) {
+				throw new Error('Note changed during conversion');
+			}
+			startedWrite = true;
+			return next;
+		};
 
-		this.plugin.app.workspace.iterateAllLeaves( l => {
-			if ( l.view instanceof TextFileView && l.view.file == file ){
-				if ( l.view instanceof EncryptedMarkdownView ){
-					detachPromises.push( l.view.detachSafely() );
-				}else{
-					l.detach();
+		try {
+			if (vault.process) {
+				await vault.process(file, replace);
+			} else {
+				// Older supported Obsidian versions have no Vault.process.
+				await vault.modify(file, replace(await vault.read(file)));
+			}
+		} catch (error) {
+			if (startedWrite && file.path === path) {
+				const current = await vault.read(file);
+				// A storage error may leave only a prefix of our write.
+				if (current !== original && next.startsWith(current)) {
+					await vault.modify(file, original);
 				}
-				didDetach = true;
 			}
-		});
-		await Promise.all( detachPromises );
-
-		try{
-			const newFilepath = Utils.getFilePathWithNewExtension(file, newFileExtension);
-			await this.plugin.app.fileManager.renameFile( file, newFilepath );
-			await this.plugin.app.vault.modify( file, content );
-			SessionPasswordService.putByFile( pw, file );
-		}finally{
-			if( didDetach ){
-				await this.plugin.app.workspace.getLeaf( true ).openFile(file);
-			}
+			throw error;
 		}
-	}
-
-	private async encryptFile(file: TFile, passwordAndHint:PasswordAndHint ) : Promise<string> {
-		const content = await this.plugin.app.vault.read( file );
-		const encryptedData = await FileDataHelper.encrypt( passwordAndHint.password, passwordAndHint.hint, content );
-		return JsonFileEncoding.encode( encryptedData );
-	}
-
-	private async decryptFile(file: TFile, password:string) : Promise<string | null> {
-		const encryptedFileContent = await this.plugin.app.vault.read( file );
-		const encryptedData = JsonFileEncoding.decode( encryptedFileContent );
-		return await FileDataHelper.decrypt(encryptedData, password );
 	}
 }

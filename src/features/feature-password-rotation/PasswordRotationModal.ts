@@ -9,12 +9,9 @@ import {
 	PasswordRotationService,
 } from "./PasswordRotationService.ts";
 
-type PasswordRotationStep = 'scan' | 'selection' | 'password' | 'progress' | 'result';
-
 export class PasswordRotationModal extends Modal {
 	private service: PasswordRotationService;
 	private t: Translator;
-	private step: PasswordRotationStep = 'scan';
 	private candidates: PasswordRotationCandidate[] = [];
 	private openFolders = new Set<string>();
 	private progress: PasswordRotationProgress | null = null;
@@ -34,36 +31,13 @@ export class PasswordRotationModal extends Modal {
 		this.scanCandidates();
 	}
 
-	private async scanCandidates(): Promise<void> {
-		this.step = 'scan';
-		this.renderScanStep(0, 0);
-		this.candidates = await this.service.scanCandidates(
-			(completed, total) => this.renderScanStep(completed, total)
-		);
-		this.step = 'selection';
+	private scanCandidates(): void {
+		this.candidates = this.service.scanCandidates();
 		this.renderSelectionStep();
-	}
-
-	private renderScanStep(completed: number, total: number): void {
-		this.contentEl.empty();
-		new Setting(this.contentEl)
-			.setHeading()
-			.setName(this.t('passwordRotation.title'))
-		;
-
-		const scanEl = this.contentEl.createDiv({
-			cls: 'vault-encrypt-password-rotation-status',
-		});
-		scanEl.setText(
-			total > 0
-				? this.t('passwordRotation.scan.progress', { completed, total })
-				: this.t('passwordRotation.scan.loading')
-		);
 	}
 
 	private renderSelectionStep(): void {
 		this.contentEl.empty();
-		this.step = 'selection';
 
 		new Setting(this.contentEl)
 			.setHeading()
@@ -215,26 +189,14 @@ export class PasswordRotationModal extends Modal {
 			this.renderSelectionStep();
 		};
 
-		const textEl = rowEl.createSpan({
-			cls: 'vault-encrypt-password-rotation-file-text',
-		});
-		textEl.createSpan({
+		rowEl.createSpan({
 			cls: 'vault-encrypt-password-rotation-file-name',
 			text: candidate.file.name,
-		});
-		textEl.createSpan({
-			cls: 'vault-encrypt-password-rotation-file-meta',
-			text: candidate.type === 'whole-note'
-				? this.t('passwordRotation.type.wholeNote')
-				: this.t('passwordRotation.type.inline', {
-					count: candidate.inlineBlockCount,
-				}),
 		});
 	}
 
 	private renderPasswordStep(): void {
 		this.contentEl.empty();
-		this.step = 'password';
 
 		let oldPassword = '';
 		let newPassword = '';
@@ -292,7 +254,7 @@ export class PasswordRotationModal extends Modal {
 			},
 		});
 
-		const hintSetting = new Setting(this.contentEl)
+		new Setting(this.contentEl)
 			.setName(this.t('passwordRotation.password.hint'))
 			.setDesc(this.t('passwordRotation.password.hintDesc'))
 			.addText(text => {
@@ -300,7 +262,6 @@ export class PasswordRotationModal extends Modal {
 					.setPlaceholder(this.t('modal.optionalPasswordHint.placeholder'))
 					.onChange(value => {
 						hint = value;
-						hintSetting.setDesc(this.t('passwordRotation.password.hintDesc'));
 					})
 				;
 			})
@@ -321,8 +282,7 @@ export class PasswordRotationModal extends Modal {
 					confirmPassword,
 					oldPasswordSetting,
 					newPasswordSetting,
-					confirmPasswordSetting,
-					hintSetting
+					confirmPasswordSetting
 				);
 				if ( credentials == null ){
 					return;
@@ -338,13 +298,11 @@ export class PasswordRotationModal extends Modal {
 		confirmPassword: string,
 		oldPasswordSetting: Setting,
 		newPasswordSetting: Setting,
-		confirmPasswordSetting: Setting,
-		hintSetting: Setting
+		confirmPasswordSetting: Setting
 	): PasswordRotationCredentials | null {
 		oldPasswordSetting.setDesc('');
 		newPasswordSetting.setDesc('');
 		confirmPasswordSetting.setDesc('');
-		hintSetting.setDesc(this.t('passwordRotation.password.hintDesc'));
 
 		if ( credentials.oldPassword.length == 0 ){
 			oldPasswordSetting.setDesc(this.t('passwordRotation.validation.oldPasswordRequired'));
@@ -359,17 +317,10 @@ export class PasswordRotationModal extends Modal {
 			return null;
 		}
 
-		const hintIssue = this.service.validateHint(credentials.hint);
-		if ( hintIssue != null ){
-			hintSetting.setDesc(hintIssue);
-			return null;
-		}
-
 		return credentials;
 	}
 
 	private startRotation(credentials: PasswordRotationCredentials): void {
-		this.step = 'progress';
 		this.progress = null;
 		this.result = null;
 		this.renderProgressStep();
@@ -396,7 +347,6 @@ export class PasswordRotationModal extends Modal {
 					}),
 				}],
 				rollbacks: [],
-				wasRolledBack: false,
 				wasPrecheckBlocked: false,
 			};
 			this.renderResultStep();
@@ -440,13 +390,13 @@ export class PasswordRotationModal extends Modal {
 
 	private renderResultStep(): void {
 		this.contentEl.empty();
-		this.step = 'result';
 
 		if ( this.result == null ){
 			return;
 		}
 
 		const result = this.result;
+		const restored = result.rollbacks.filter(item => item.success).length;
 		new Setting(this.contentEl)
 			.setHeading()
 			.setName(this.t('passwordRotation.result.title'))
@@ -457,7 +407,7 @@ export class PasswordRotationModal extends Modal {
 			text: this.t('passwordRotation.result.summary', {
 				success: result.successes.length,
 				failed: result.failures.length,
-				rollback: result.rollbacks.filter(item => item.success).length,
+				rollback: restored,
 			}),
 		});
 
@@ -476,10 +426,16 @@ export class PasswordRotationModal extends Modal {
 				text: this.t('passwordRotation.result.precheckBlocked'),
 			});
 		}
-		if ( result.wasRolledBack ){
+		if (result.rollbacks.length > 0) {
+			let message = this.t('passwordRotation.result.rolledBack');
+			if (restored === 0) {
+				message = this.t('passwordRotation.result.rollbackFailed');
+			} else if (restored < result.rollbacks.length) {
+				message = this.t('passwordRotation.result.rollbackPartial');
+			}
 			this.contentEl.createDiv({
 				cls: 'vault-encrypt-password-rotation-warning',
-				text: this.t('passwordRotation.result.rolledBack'),
+				text: message,
 			});
 		}
 
@@ -509,9 +465,7 @@ export class PasswordRotationModal extends Modal {
 		const listEl = detailsEl.createEl('ul');
 		for ( const success of result.successes ) {
 			listEl.createEl('li', {
-				text: `${success.path} - ${success.type === 'whole-note'
-					? this.t('passwordRotation.type.wholeNote')
-					: this.t('passwordRotation.type.inlineShort')}`,
+				text: success.path,
 			});
 		}
 	}
@@ -552,6 +506,7 @@ export class PasswordRotationModal extends Modal {
 		const listEl = detailsEl.createEl('ul');
 		for ( const rollback of result.rollbacks ) {
 			listEl.createEl('li', {
+				cls: rollback.success ? undefined : 'vault-encrypt-password-rotation-warning',
 				text: `${rollback.path} - ${rollback.message} ${this.t('passwordRotation.result.backupForItem', {
 					path: rollback.backupPath,
 				})}`,

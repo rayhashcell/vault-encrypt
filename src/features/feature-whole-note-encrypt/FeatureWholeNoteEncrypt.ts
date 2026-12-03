@@ -238,7 +238,7 @@ export default class FeatureWholeNoteEncryptV2 implements IVaultEncryptPluginFea
 			this.plugin.app,
 			t('modal.title.providePasswordForEncryption'),
 			true,
-			true,
+			this.settings.confirmPassword,
 			await SessionPasswordService.peekByPathAsync( newFilepath ),
 			t
 		);

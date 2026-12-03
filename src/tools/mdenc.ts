@@ -2,51 +2,15 @@ import * as yargs from 'yargs'
 import { hideBin } from 'yargs/helpers'
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { CryptoHelperFactory } from '../services/CryptoHelperFactory.ts';
-import { JsonFileEncoding } from "../services/FileDataHelper.ts";
+import { FileDataHelper, JsonFileEncoding } from "../services/FileDataHelper.ts";
 import * as Constants from '../services/Constants.ts';
-import * as InPlaceConstants from '../features/feature-inplace-encrypt/FeatureInplaceConstants.ts';
-import { FeatureInplaceTextAnalysis } from '../features/feature-inplace-encrypt/featureInplaceTextAnalysis.ts';
 
 interface Listing {
-    featureType: 'InPlace' | 'WholeNote';
+    featureType: 'WholeNote';
     fullPath: string;
     relativePath: string;
     extension: string;
     content: string | undefined;
-}
-
-interface TestResult{
-    listing: Listing;
-    success: boolean;
-    message: string;
-}
-
-interface DecryptResult{
-    listing: Listing;
-    success: boolean;
-    message: string;
-    outFile: string | undefined;
-}
-
-function escapeRegExp(text: string): string {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function buildVisibleInPlaceEncryptedText(encodedContent: string): string {
-    return `${InPlaceConstants._PREFIX_V2_VISIBLE}${encodedContent}${InPlaceConstants._SUFFIX_NO_COMMENT}`;
-}
-
-function buildVisibleInPlaceMatcher(): RegExp {
-    const prefix = escapeRegExp(InPlaceConstants._PREFIX_V2_VISIBLE);
-    const suffix = escapeRegExp(InPlaceConstants._SUFFIX_NO_COMMENT);
-    return new RegExp(`${prefix}([\\s\\S]*?)${suffix}`, 'g');
-}
-
-function buildCommentedInPlaceMatcher(): RegExp {
-    const prefix = escapeRegExp(InPlaceConstants._PREFIX_V2);
-    const suffix = escapeRegExp(InPlaceConstants._SUFFIX_WITH_COMMENT);
-    return new RegExp(`${prefix}([\\s\\S]*?)${suffix}`, 'g');
 }
 
 class ListCommandHandler {
@@ -105,7 +69,7 @@ class ListCommandHandler {
         endCallback : () => void
     ) : Promise<void> {
         startCallback();
-        for await (const l of Utils.listings(dir, false)) {
+        for await (const l of Utils.listings(dir)) {
             perItemCallback(l);
         }
         endCallback();
@@ -114,349 +78,70 @@ class ListCommandHandler {
 
 }
 
+async function decryptNote(file: Listing, passwords: string[]) {
+    const source = await fs.promises.readFile(file.fullPath, 'utf8');
+    const data = JsonFileEncoding.tryDecode(source);
+    if (!data || !FileDataHelper.isSupported(data)) {
+        throw new Error('Invalid or unsupported encrypted note');
+    }
+
+    for (const [index, password] of passwords.entries()) {
+        const text = await FileDataHelper.decrypt(data, password);
+        if (text !== null) {
+            return { text, passwordNumber: index + 1 };
+        }
+    }
+    throw new Error('Unable to decrypt');
+}
+
 class TestCommandHandler {
-
-    async argHandler( passwords:string[], onlyListFails:boolean ) {
-
-        const cwd = process.cwd();
-
-        for await (const listing of Utils.listings(cwd, true)) {
-
-            if (listing.featureType == 'InPlace'){
-                
-                for await (const result of this.testForInPlaceDecryption( listing, passwords )) {
-                    this.outputResult( result, onlyListFails );
+    async argHandler(passwords: string[], onlyListFails: boolean) {
+        for await (const file of Utils.listings(process.cwd())) {
+            try {
+                const { passwordNumber } = await decryptNote(file, passwords);
+                if (!onlyListFails) {
+                    console.log(`PASSED => ${file.relativePath} => password #${passwordNumber} => ${file.featureType}`);
                 }
-
-            } else if (listing.featureType == 'WholeNote'){
-                
-                const result = await this.testForWholeNoteDecryption( listing, passwords );
-                this.outputResult( result, onlyListFails );
-
+            } catch (error) {
+                console.error(`FAILED => ${file.relativePath} => ${error}`);
+                process.exitCode = 1;
             }
-        }
-
-    }
-
-    async * testForInPlaceDecryption( listing: Listing, passwords:string[] ) : AsyncIterableIterator<TestResult> {
-
-        if ( listing.content == null ) {
-            yield {
-                listing,
-                success: false,
-                message: 'no content'
-            };
-            return;
-        }
-
-        const lines = listing.content!.split( '\n' );
-        
-        for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-            const line = lines[lineIdx];
-            const lineNo = lineIdx + 1;
-            const reInplaceMatcher = buildVisibleInPlaceMatcher();
-            const matches = Array.from( line.matchAll( reInplaceMatcher ) );
-            for (const match of matches) {
-
-                const matchLoc = `line ${lineNo}, pos ${match.index!+1}`;
-
-                const encryptedText = buildVisibleInPlaceEncryptedText(match[1]);
-
-                const txtAnalysis = new FeatureInplaceTextAnalysis( encryptedText );
-                if (!txtAnalysis.canDecrypt || txtAnalysis.decryptable == null ){
-                    yield {
-                        listing,
-                        success: false,
-                        message: `${matchLoc}, cannot decrypt`
-                    };
-
-                    continue;
-                }
-
-                const ch = CryptoHelperFactory.BuildFromDecryptableOrNull( txtAnalysis.decryptable );
-                if ( ch == null ){
-                    yield {
-                        listing,
-                        success: false,
-                        message: `${matchLoc}, unknown format`
-                    };
-                    continue;
-                }
-
-                let wasDecrypted = false;
-                for (let pwIdx = 0; pwIdx < passwords.length; pwIdx++) {
-                    const pw = passwords[pwIdx];
-                    const pwNo = pwIdx + 1;
-                    const decryptedText = await ch.decryptFromBase64(txtAnalysis.decryptable.base64CipherText, pw);
-                    if ( decryptedText != null ){
-                        wasDecrypted = true;
-                        yield {
-                            listing,
-                            success: true,
-                            message: `${matchLoc}, password #${pwNo}`
-                        };
-                        break;
-                    }
-                }
-
-                if (wasDecrypted){
-                    break;
-                }
-
-            }
-            
-        }
-
-    }
-
-    async testForWholeNoteDecryption( listing: Listing, passwords:string[] ) : Promise<TestResult> {
-        if( listing.content == null || listing.content.length == 0 ){
-            return {
-                listing,
-                success: false,
-                message: 'no content'
-            };
-        }
-
-        const fileData = JsonFileEncoding.decode( listing.content || '' );
-
-        const ch = CryptoHelperFactory.BuildFromFileDataOrNull( fileData );
-        if ( ch == null ){
-            return {
-                listing,
-                success: false,
-                message: 'Unknown format'
-            };
-        }
-        
-        for (let i = 0; i < passwords.length; i++) {
-            const pw = passwords[i];
-            const decoded = await ch.decryptFromBase64(fileData.encodedData, pw)
-            if ( decoded != null ){
-                return {
-                    listing,
-                    success: true,
-                    message: `password #${i+1}`
-                };
-            }
-        }
-
-        return {
-            listing,
-            success: false,
-            message: 'unable to decrypt'
-        };
-    }
-
-    outputResult(result: TestResult, onlyListFails:boolean) {
-        if (onlyListFails && result.success) {
-            return;
-        }
-        console.log( `${result.success ? 'PASSED' : 'FAILED'} => ${result.listing.relativePath} => ${result.message} => ${result.listing.featureType}` );
-    }
-
-    outputResults(results: TestResult[], onlyListFails:boolean) {
-        for (const result of results) {
-            this.outputResult( result, onlyListFails );
         }
     }
 }
 
-class DecryptCommandHandler{
-    async argHandler( passwords:string[], outdir:string, dryrun:boolean ) {
-        
-        console.log( `decrypting${dryrun?' (dry run)':''}...` );
-
-        const cwd = process.cwd();
-
-        for await (const listing of Utils.listings(cwd, true)) {
-
-            if (listing.featureType == 'InPlace'){
-                
-                 const result = await this.decryptInPlaceListing( listing, passwords, outdir, dryrun );
-                 this.outputResult( result );
-                 
-            } else if (listing.featureType == 'WholeNote'){
-                
-                const result = await this.decryptWholeNoteListing( listing, passwords, outdir, dryrun );
-                this.outputResult( result );
-
-            }
-        }
+async function writeNewMarkdown(output: string, text: string): Promise<void> {
+    await fs.promises.mkdir(path.dirname(output), { recursive: true });
+    const handle = await fs.promises.open(output, 'wx', 0o600);
+    try {
+        await handle.writeFile(text, 'utf8').finally(() => handle.close());
+    } catch (error) {
+        await fs.promises.unlink(output);
+        throw error;
     }
-    
-    async decryptInPlaceListing(listing: Listing, passwords: string[], outdir: string, dryrun: boolean) : Promise<DecryptResult> {
-        
-        const lines = listing.content!.split( '\n' );
-        const decryptedLines : string[] = [];
-        
-        for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-            
-            const line = lines[lineIdx];
-            
-            const lineNo = lineIdx + 1;
-            
-            const reInplaceMatchers = [
-                buildCommentedInPlaceMatcher(),
-                buildVisibleInPlaceMatcher()
-            ]
+}
 
-            let decryptedLine = line;
-            let matchCount = 0;
-            let decryptedCount = 0;
-
-            for (const reInplaceMatcher of reInplaceMatchers) {
-                
-            
-                for await (const match of decryptedLine.matchAll( reInplaceMatcher ) ) {
-                    
-                    matchCount++;
-
-                    const matchLoc = `Line ${lineNo}, pos ${match.index!+1}`;
-
-                    const matchedText = match[0];
-                    const encryptedText = buildVisibleInPlaceEncryptedText(match[1]);
-
-                    const txtAnalysis = new FeatureInplaceTextAnalysis( encryptedText );
-                    if (!txtAnalysis.canDecrypt || txtAnalysis.decryptable == null ){
-                        return {
-                            listing,
-                            success: false,
-                            message: `ERROR: ${matchLoc}, cannot decrypt`,
-                            outFile: undefined
-                        };
-                    }
-
-                    const ch = CryptoHelperFactory.BuildFromDecryptableOrNull( txtAnalysis.decryptable );
-                    if ( ch == null ){
-                        return {
-                            listing,
-                            success: false,
-                            message: `ERROR: ${matchLoc}, unknown format`,
-                            outFile: undefined
-                        };
-                    }
-
-                    let decryptedText :  string | null = null;
-                    for (let pwIdx = 0; pwIdx < passwords.length; pwIdx++) {
-                        const pw = passwords[pwIdx];
-                        decryptedText = await ch.decryptFromBase64(txtAnalysis.decryptable.base64CipherText, pw);
-                        if ( decryptedText != null ){
-                            break;
-                        }
-                    }
-
-                    if (decryptedText!==null){
-                        decryptedCount ++;
-                        decryptedLine = decryptedLine.replace( matchedText, decryptedText );
-                    }
-
-                }
-            }
-
-            if (matchCount != decryptedCount){
-                return {
-                    listing,
-                    success: false,
-                    message: `ERROR: Unable to decrypt all matches. Line ${lineNo}, match count ${matchCount} != decrypted count ${decryptedCount}`,
-                    outFile: undefined
-                };
-            }
-
-            decryptedLines.push( decryptedLine );
-
-        }
-
-        let outFile = path.join( outdir, listing.relativePath );
-
-        if (!dryrun){
-            const outFileDir = path.dirname( outFile );
-            if (!fs.existsSync( outFileDir )){
-                fs.mkdirSync( outFileDir, { recursive: true } );
-            }
-            fs.writeFileSync( outFile, decryptedLines.join( '\n' ) );
-        }
-
-        return Promise.resolve({
-            listing,
-            success: true,
-            message: 'Decrypted',
-            outFile: outFile
-        });
-    }
-
-    outputResult(result: DecryptResult) {
-        console.log( `${result.message} : ${result.listing.relativePath}${result.outFile == null ? '' : ' => `' + result.outFile + '`'}` );
-    }
-
-    async decryptWholeNoteListing(listing: Listing, passwords: string[], outdir: string, dryrun:boolean ) : Promise<DecryptResult> {
-
-        let outFile = path.join( outdir, listing.relativePath );
-
-        // change extension
-        const fileName = path.basename(outFile);
-        const extension = path.extname(outFile);
-        const newFileName = fileName.replace(extension, '.md');
-
-        // final outfile
-        outFile = path.join(path.dirname(outFile), newFileName);
-        
-        if (!dryrun){
-            const outFileDir = path.dirname( outFile );
-            if (!fs.existsSync( outFileDir )){
-                fs.mkdirSync( outFileDir, { recursive: true } );
-            }
-        }
-
-        if( listing.content == null || listing.content.length == 0 ){
-
-            if (!dryrun){
-                fs.writeFileSync( outFile, '' );
-            }
-
-            return {
-                listing,
-                success: true,
-                message: 'WARN: Empty file',
-                outFile: outFile
-            };
-        }
-
-        const fileData = JsonFileEncoding.decode( listing.content || '' );
-
-        const ch = CryptoHelperFactory.BuildFromFileDataOrNull( fileData );
-        if ( ch == null ){
-            return {
-                listing,
-                success: false,
-                message: 'ERROR: Unknown format',
-                outFile: undefined
-            };
-        }
-        
-        for (let i = 0; i < passwords.length; i++) {
-            const pw = passwords[i];
-            const decoded = await ch.decryptFromBase64(fileData.encodedData, pw)
-            if ( decoded != null ){
-                if (!dryrun){
-                    fs.writeFileSync( outFile, decoded );
+class DecryptCommandHandler {
+    async argHandler(passwords: string[], outdir: string, dryrun: boolean) {
+        console.log(`decrypting${dryrun ? ' (dry run)' : ''}...`);
+        for await (const file of Utils.listings(process.cwd())) {
+            const { dir, name } = path.parse(file.relativePath);
+            const output = path.join(outdir, dir, name + '.md');
+            try {
+                if (fs.lstatSync(output, { throwIfNoEntry: false })) {
+                    throw new Error(`Output already exists: ${output}`);
                 }
 
-                return {
-                    listing,
-                    success: true,
-                    message: `Decrypted`,
-                    outFile: outFile
-                };
+                const { text } = await decryptNote(file, passwords);
+                if (!dryrun) {
+                    await writeNewMarkdown(output, text);
+                }
+                console.log(`Decrypted : ${file.relativePath} => ${output}`);
+            } catch (error) {
+                console.error(`ERROR: ${file.relativePath} => ${error}`);
+                process.exitCode = 1;
             }
         }
-
-        return {
-            listing,
-            success: false,
-            message: `ERROR: Unable to decrypt`,
-            outFile: undefined
-        };
     }
 }
 
@@ -473,42 +158,25 @@ class Utils{
         }
     }
 
-    static async * listings( dir : string, includeContent: boolean ) : AsyncIterableIterator<Listing> {
+    static async * listings( dir : string ) : AsyncIterableIterator<Listing> {
         
         for await (const p of Utils.walk( dir )) {
     
             const ext = path.extname(p).toLowerCase().slice(1);
 
             // exit early if not a relevant file
-            if ( !['md', ...Constants.ENCRYPTED_FILE_EXTENSIONS].includes( ext ) ){
+            if ( !Constants.ENCRYPTED_FILE_EXTENSIONS.includes( ext ) ){
                 continue;
             }
             
             const relativePath = '.' + path.sep + path.relative(dir, p);
-            const content = ( includeContent || ext == 'md' ) ? await fs.promises.readFile( p, 'utf8' ) : undefined;
             
-            // could have inplace encrypted notes
-            if ( ext == 'md' ){
-                
-                if ( content!.includes( InPlaceConstants._PREFIX_V2_VISIBLE ) ){
-                    yield {
-                        featureType: 'InPlace',
-                        fullPath: p,
-                        relativePath: relativePath,
-                        extension: ext,
-                        content: includeContent ? content : undefined
-                    }
-                }
-                continue;
-            }
-            
-            // must be whole note encrypted
             yield {
                 featureType: 'WholeNote',
                 fullPath: p,
                 relativePath: relativePath,
                 extension: ext,
-                content: content
+                content: undefined
             }
 
         }
@@ -538,7 +206,7 @@ yargs.default(hideBin(process.argv))
     .scriptName('mdenc')
     .usage( 'Usage: $0 [command] [options]' )
 
-    .command( 'list', 'list all encrypted artifacts within the current directory', (yargs) => yargs.option( {
+    .command( 'list', 'list all .cenc notes within the current directory', (yargs) => yargs.option( {
         format: optListingFormat
     } ), (argv) => new ListCommandHandler().argHandler(argv.format as string ) )
     
@@ -572,7 +240,7 @@ yargs.default(hideBin(process.argv))
     .help()
     .wrap( null )
     .example([
-        ['$0 list', 'Processes all *.md and *.cenc files and list any encrypted artifacts within the current directory'],
+        ['$0 list', 'List .cenc notes within the current directory'],
         ['$0 test --passwords pw1 pw2', 'check that all notes can be decrypted with the given password list'],
         ['$0 decrypt --pw pw1 pw2 --outdir \\path\\to\\output\\', 'decrypt notes to an output directory'],
       ])

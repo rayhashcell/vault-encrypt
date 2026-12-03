@@ -1,4 +1,3 @@
-import { IFeatureInplaceEncryptSettings } from "../features/feature-inplace-encrypt/IFeatureInplaceEncryptSettings.ts";
 import { IFeatureWholeNoteEncryptSettings } from "../features/feature-whole-note-encrypt/IFeatureWholeNoteEncryptSettings.ts";
 import { SettingsLanguage } from "../i18n.ts";
 
@@ -11,5 +10,4 @@ export interface IVaultEncryptPluginSettings {
 	confirmRememberedPasswordBeforeOpen: boolean;
 
 	featureWholeNoteEncrypt : IFeatureWholeNoteEncryptSettings;
-	featureInplaceEncrypt : IFeatureInplaceEncryptSettings;
 }

@@ -1,17 +1,3 @@
-/* FEATURE IN LINE */
-
-.vault-encrypt-inline-reading-marker {
-	cursor: pointer;
-}
-
-.vault-encrypt-decrypt-modal textarea{
-	width: 100%;
-	min-height: 3em;
-	resize: vertical;
-}
-
-/* END FEATURE IN LINE */
-
 /* FEATURE ENCRYPTED MD */
 
 div[data-type="vault-encrypted-view"] .view-content {
@@ -55,7 +41,6 @@ div[data-type="vault-encrypted-view"] .view-content {
   min-width: 0;
 }
 
-.vault-encrypt-password-rotation-status,
 .vault-encrypt-password-rotation-empty,
 .vault-encrypt-password-rotation-summary,
 .vault-encrypt-password-rotation-warning,
@@ -117,7 +102,6 @@ div[data-type="vault-encrypted-view"] .view-content {
 
 .vault-encrypt-password-rotation-folder-name,
 .vault-encrypt-password-rotation-file-name,
-.vault-encrypt-password-rotation-file-meta,
 .vault-encrypt-password-rotation-backup-path {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -143,18 +127,6 @@ div[data-type="vault-encrypted-view"] .view-content {
 .vault-encrypt-password-rotation-checkbox {
   flex: 0 0 auto;
   margin-top: 2px;
-}
-
-.vault-encrypt-password-rotation-file-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.vault-encrypt-password-rotation-file-meta {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
 }
 
 .vault-encrypt-password-rotation-progress {

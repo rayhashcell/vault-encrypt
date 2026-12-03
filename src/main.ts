@@ -3,7 +3,6 @@ import VaultEncryptSettingsTab from './settings/VaultEncryptSettingsTab.ts';
 import { IVaultEncryptPluginSettings } from './settings/VaultEncryptPluginSettings.ts';
 import { IVaultEncryptPluginFeature } from './features/IVaultEncryptPluginFeature.ts';
 import { SessionPasswordService } from './services/SessionPasswordService.ts';
-import FeatureInplaceEncrypt from './features/feature-inplace-encrypt/FeatureInplaceEncrypt.ts';
 import FeatureConvertNote from './features/feature-convert-note/FeatureConvertNote.ts';
 import FeatureWholeNoteEncryptV2 from './features/feature-whole-note-encrypt/FeatureWholeNoteEncrypt.ts';
 import FeaturePasswordRotation from './features/feature-password-rotation/FeaturePasswordRotation.ts';
@@ -31,7 +30,6 @@ export default class VaultEncrypt extends Plugin {
 			this.wholeNoteEncryptFeature,
 			new FeaturePasswordRotation(),
 			new FeatureConvertNote(),
-			new FeatureInplaceEncrypt(),
 		);
 
 		this.addSettingTab(
@@ -117,11 +115,6 @@ export default class VaultEncrypt extends Plugin {
 
 			featureWholeNoteEncrypt: {
 			},
-
-			featureInplaceEncrypt:{
-				markerSearchLimit: 10000,
-				showMarkerWhenReadingDefault: true
-			}
 		}
 
 		const loadedSettings = await this.loadData() as Partial<IVaultEncryptPluginSettings> | null;
@@ -136,10 +129,6 @@ export default class VaultEncrypt extends Plugin {
 				...DEFAULT_SETTINGS.featureWholeNoteEncrypt,
 				...(loadedSettings?.featureWholeNoteEncrypt ?? {}),
 			},
-			featureInplaceEncrypt:{
-				markerSearchLimit: loadedSettings?.featureInplaceEncrypt?.markerSearchLimit ?? DEFAULT_SETTINGS.featureInplaceEncrypt.markerSearchLimit,
-				showMarkerWhenReadingDefault: loadedSettings?.featureInplaceEncrypt?.showMarkerWhenReadingDefault ?? DEFAULT_SETTINGS.featureInplaceEncrypt.showMarkerWhenReadingDefault,
-			}
 		};
 
 		// apply settings

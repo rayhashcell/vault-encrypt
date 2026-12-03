@@ -1,22 +1,15 @@
 import { App, Notice, TFile, TextFileView, moment, normalizePath } from "obsidian";
 import { FileDataHelper, JsonFileEncoding } from "../../services/FileDataHelper.ts";
-import { CryptoHelperFactory } from "../../services/CryptoHelperFactory.ts";
 import { SessionPasswordService } from "../../services/SessionPasswordService.ts";
 import { ENCRYPTED_FILE_EXTENSIONS } from "../../services/Constants.ts";
-import { FeatureInplaceTextAnalysis } from "../feature-inplace-encrypt/featureInplaceTextAnalysis.ts";
-import { INPLACE_FORMATS, _HINT, _PREFIX_ENCODE_DEFAULT, _PREFIX_ENCODE_DEFAULT_VISIBLE, _SUFFIX_NO_COMMENT, _SUFFIX_WITH_COMMENT } from "../feature-inplace-encrypt/FeatureInplaceConstants.ts";
 import { EncryptedMarkdownView } from "../feature-whole-note-encrypt/EncryptedMarkdownView.ts";
 import { Translator } from "../../i18n.ts";
 
-export type PasswordRotationCandidateType = 'whole-note' | 'inline';
 export type PasswordRotationProgressPhase = 'save-open-views' | 'precheck' | 'backup' | 'write' | 'rollback' | 'done';
 
 export interface PasswordRotationCandidate {
-	id: string;
 	file: TFile;
-	type: PasswordRotationCandidateType;
 	folderPath: string;
-	inlineBlockCount: number;
 	selected: boolean;
 }
 
@@ -37,7 +30,6 @@ export interface PasswordRotationIssue {
 
 export interface PasswordRotationSuccess {
 	path: string;
-	type: PasswordRotationCandidateType;
 	backupPath: string;
 }
 
@@ -53,7 +45,6 @@ export interface PasswordRotationResult {
 	successes: PasswordRotationSuccess[];
 	failures: PasswordRotationIssue[];
 	rollbacks: PasswordRotationRollback[];
-	wasRolledBack: boolean;
 	wasPrecheckBlocked: boolean;
 }
 
@@ -61,13 +52,6 @@ export interface PasswordRotationCredentials {
 	oldPassword: string;
 	newPassword: string;
 	hint: string;
-}
-
-interface InlineSegment {
-	start: number;
-	end: number;
-	text: string;
-	analysis: FeatureInplaceTextAnalysis;
 }
 
 interface RotationPlanItem {
@@ -88,64 +72,15 @@ export class PasswordRotationService {
 		this.t = t;
 	}
 
-	public async scanCandidates(
-		onProgress?: (completed: number, total: number) => void
-	): Promise<PasswordRotationCandidate[]> {
-		const files = this.app.vault.getFiles();
-		const candidates: PasswordRotationCandidate[] = [];
-		let completed = 0;
-
-		for ( const file of files ) {
-			completed++;
-			onProgress?.(completed, files.length);
-
-			if ( this.isBackupPath(file.path) ){
-				continue;
-			}
-
-			if ( ENCRYPTED_FILE_EXTENSIONS.includes(file.extension) ){
-				candidates.push({
-					id: file.path,
-					file,
-					type: 'whole-note',
-					folderPath: this.getFolderPath(file),
-					inlineBlockCount: 0,
-					selected: false,
-				});
-				continue;
-			}
-
-			if ( file.extension !== 'md' ){
-				continue;
-			}
-
-			let content: string;
-			try {
-				content = await this.app.vault.cachedRead(file);
-			} catch (_error) {
-				await this.yieldToUi();
-				continue;
-			}
-			const inlineSegments = this.findInlineSegments(content);
-			if ( inlineSegments.length == 0 ){
-				continue;
-			}
-
-			candidates.push({
-				id: file.path,
+	public scanCandidates(): PasswordRotationCandidate[] {
+		return this.app.vault.getFiles()
+			.filter(file => ENCRYPTED_FILE_EXTENSIONS.includes(file.extension) && !this.isBackupPath(file.path))
+			.map(file => ({
 				file,
-				type: 'inline',
 				folderPath: this.getFolderPath(file),
-				inlineBlockCount: inlineSegments.length,
 				selected: false,
-			});
-
-			if ( completed % 20 == 0 ){
-				await this.yieldToUi();
-			}
-		}
-
-		return candidates.sort((a, b) => a.file.path.localeCompare(b.file.path));
+			}))
+			.sort((a, b) => a.file.path.localeCompare(b.file.path));
 	}
 
 	public async execute(
@@ -157,7 +92,6 @@ export class PasswordRotationService {
 			successes: [],
 			failures: [],
 			rollbacks: [],
-			wasRolledBack: false,
 			wasPrecheckBlocked: false,
 		};
 
@@ -219,16 +153,6 @@ export class PasswordRotationService {
 		return result;
 	}
 
-	public validateHint(hint: string): string | null {
-		if ( hint.includes('`') ){
-			return this.t('modal.validation.passwordHintCannotContainBackticks');
-		}
-		if ( hint.includes(_HINT) ){
-			return this.t('passwordRotation.validation.hintCannotContainMarker');
-		}
-		return null;
-	}
-
 	private async precheck(
 		candidates: PasswordRotationCandidate[],
 		credentials: PasswordRotationCredentials,
@@ -251,9 +175,7 @@ export class PasswordRotationService {
 
 			try {
 				const originalContent = await this.app.vault.read(candidate.file);
-				const nextContent = candidate.type === 'whole-note'
-					? await this.rotateWholeNoteContent(originalContent, credentials)
-					: await this.rotateInlineContent(originalContent, credentials);
+				const nextContent = await this.rotateWholeNoteContent(originalContent, credentials);
 
 				if ( nextContent == null ){
 					result.failures.push({
@@ -349,7 +271,6 @@ export class PasswordRotationService {
 				modifiedItems.push(item);
 				result.successes.push({
 					path: item.candidate.file.path,
-					type: item.candidate.type,
 					backupPath: item.backupPath,
 				});
 			} catch (error) {
@@ -389,8 +310,6 @@ export class PasswordRotationService {
 		onProgress: (progress: PasswordRotationProgress) => void,
 		result: PasswordRotationResult
 	): Promise<void> {
-		result.wasRolledBack = modifiedItems.length > 0;
-
 		for (let idx = 0; idx < modifiedItems.length; idx++) {
 			const item = modifiedItems[idx];
 			onProgress(this.buildProgress(
@@ -455,119 +374,6 @@ export class PasswordRotationService {
 		return JsonFileEncoding.encode(nextFileData);
 	}
 
-	private async rotateInlineContent(
-		content: string,
-		credentials: PasswordRotationCredentials
-	): Promise<string | null> {
-		const segments = this.findInlineSegments(content);
-		if ( segments.length == 0 ){
-			throw new Error(this.t('passwordRotation.issue.noInlineBlocks'));
-		}
-
-		let nextContent = content;
-		const defaultCrypto = CryptoHelperFactory.BuildDefault();
-
-		for (let idx = segments.length - 1; idx >= 0; idx--) {
-			const segment = segments[idx];
-			const decryptable = segment.analysis.decryptable;
-			if ( decryptable == null ){
-				return null;
-			}
-
-			const crypto = CryptoHelperFactory.BuildFromDecryptableOrNull(decryptable);
-			if ( crypto == null ){
-				throw new Error(this.t('passwordRotation.issue.unsupportedFormat'));
-			}
-
-			let decryptedText = await crypto.decryptFromBase64(
-				decryptable.base64CipherText,
-				credentials.oldPassword
-			);
-			if ( decryptedText == null ){
-				return null;
-			}
-
-			const nextCipherText = await defaultCrypto.encryptToBase64(
-				decryptedText,
-				credentials.newPassword
-			);
-			decryptedText = '';
-			const nextMarker = this.encodeInlineEncryption(
-				nextCipherText,
-				credentials.hint,
-				decryptable.showInReadingView
-			);
-			nextContent = nextContent.slice(0, segment.start) + nextMarker + nextContent.slice(segment.end);
-		}
-
-		return nextContent;
-	}
-
-	private findInlineSegments(content: string): InlineSegment[] {
-		const matches: InlineSegment[] = [];
-		const formatMatchers: { prefix: string; suffix: string }[] = [];
-		for ( const format of INPLACE_FORMATS ) {
-			formatMatchers.push({
-				prefix: format.hiddenPrefix,
-				suffix: _SUFFIX_WITH_COMMENT,
-			});
-			formatMatchers.push({
-				prefix: format.visiblePrefix,
-				suffix: _SUFFIX_NO_COMMENT,
-			});
-		}
-
-		for ( const matcher of formatMatchers ) {
-			const regex = new RegExp(
-				`${this.escapeRegExp(matcher.prefix)}[\\s\\S]*?${this.escapeRegExp(matcher.suffix)}`,
-				'g'
-			);
-			for ( const match of content.matchAll(regex) ) {
-				const start = match.index ?? 0;
-				const text = match[0];
-				const analysis = new FeatureInplaceTextAnalysis(text);
-				if ( !analysis.canDecrypt ){
-					continue;
-				}
-				matches.push({
-					start,
-					end: start + text.length,
-					text,
-					analysis,
-				});
-			}
-		}
-
-		return matches
-			.sort((a, b) => {
-				if ( a.start !== b.start ){
-					return a.start - b.start;
-				}
-				return b.text.length - a.text.length;
-			})
-			.reduce((acc, segment) => {
-				const previous = acc[acc.length - 1];
-				if ( previous != null && segment.start < previous.end ){
-					return acc;
-				}
-				acc.push(segment);
-				return acc;
-			}, [] as InlineSegment[]);
-	}
-
-	private encodeInlineEncryption(
-		encryptedText: string,
-		hint: string,
-		showInReadingView: boolean
-	): string {
-		const prefix = showInReadingView ? _PREFIX_ENCODE_DEFAULT_VISIBLE : _PREFIX_ENCODE_DEFAULT;
-		const suffix = showInReadingView ? _SUFFIX_NO_COMMENT : _SUFFIX_WITH_COMMENT;
-		if ( hint.length > 0 ){
-			return prefix.concat(_HINT, hint, _HINT, encryptedText, suffix);
-		}
-		return prefix.concat(encryptedText, suffix);
-	}
-
 	private async saveOpenSelectedViews(candidates: PasswordRotationCandidate[]): Promise<void> {
 		const selectedPaths = new Set(candidates.map(candidate => candidate.file.path));
 		const savePromises: Promise<void>[] = [];
@@ -606,11 +412,7 @@ export class PasswordRotationService {
 				password: credentials.newPassword,
 				hint: credentials.hint,
 			};
-			if ( item.candidate.type === 'whole-note' ){
-				SessionPasswordService.putByFile(passwordAndHint, item.candidate.file);
-			} else {
-				SessionPasswordService.putByPath(passwordAndHint, item.candidate.file.path);
-			}
+			SessionPasswordService.putByFile(passwordAndHint, item.candidate.file);
 		}
 		new Notice(this.t('passwordRotation.notice.cacheRefreshed'));
 	}
@@ -695,10 +497,6 @@ export class PasswordRotationService {
 			return error.message;
 		}
 		return `${error}`;
-	}
-
-	private escapeRegExp(text: string): string {
-		return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	}
 
 	private async yieldToUi(): Promise<void> {

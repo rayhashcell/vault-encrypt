@@ -12,6 +12,20 @@ Please report bugs and feature requests through this repository's issue tracker.
 
 Historical release entries below may reference the upstream project they came from.
 
+## v3.0.1
+
+### Breaking Changes
+
+* Removed inline encryption from the plugin and offline tools. Recover any existing inline ciphertext with v3.0.0 before upgrading.
+
+### Fixes
+
+* Save the latest edits before locking, converting, or changing a password, including notes containing JSON.
+* Retry failed saves and preserve the source note when conversion fails.
+* Apply the password confirmation setting and require a password when encrypting.
+* Report incomplete password rotation rollbacks and identify the backups to restore.
+* Refuse to overwrite recovery output and return a failure status for unsuccessful CLI operations.
+
 ## v3.0.0
 
 ### Breaking Changes

@@ -2,7 +2,7 @@
 
 ## Project Context
 
-This repository is the Vault Encrypt Obsidian plugin focused on encrypted whole-note files and selected inline text.
+This repository is the Vault Encrypt Obsidian plugin focused on encrypted whole-note files.
 
 Treat this project as security-sensitive. The most important invariant is:
 
@@ -20,12 +20,11 @@ The README `Latest Changes > Unreleased` section also records the current change
 - Runtime identifiers, command IDs, view type, CSS hooks, and docs use Vault Encrypt naming.
 - Whole-note encrypted files use the `.cenc` extension.
 - Supported whole-note encrypted file data is limited to the current v2 / `2.0` format.
-- Inline encryption uses the shield `@v2` marker format, currently `🛡️\`@v2 ...\`🛡️` or hidden in Markdown comments.
 - Remembered-password sharing is limited to Vault or File scope.
 - Open whole-note encrypted notes should auto-lock when the remembered-password cache expires.
 - A remembered whole-note password can optionally be confirmed through a prefilled password dialog instead of opening automatically.
-- Legacy crypto helpers, obsolete inline markers, external password-file caching, and empty-selection inline encryption prompts were removed.
-- Old encrypted formats and old inline markers are intentionally unsupported; fail gracefully rather than restoring compatibility.
+- Legacy crypto helpers and external password-file caching were removed.
+- Reject unsupported encrypted file formats gracefully.
 
 ## Security Coding Rules
 
@@ -38,16 +37,15 @@ The README `Latest Changes > Unreleased` section also records the current change
 - Timeout expiry must lock open whole-note encrypted views, not only clear the password cache.
 - Whole-note save paths must encrypt before disk writes. `EncryptedMarkdownView.getViewData()` may return encrypted data only while the view is intentionally saving.
 - If unsupported encrypted file versions are encountered, show a controlled failure and detach/stop. Do not throw uncaught errors from the view load path.
-- Inline encryption markers are Markdown syntax. Reject or safely encode user-controlled values that can break the marker grammar, especially backticks in password hints.
-- Hints are stored in encrypted file metadata or inline marker text. Treat hints as public/non-secret and make UI text clear about that.
-- The `Decrypt in-place`, whole-note `Decrypt note`, and `Copy` flows intentionally expose plaintext. Keep these actions explicit and avoid triggering them automatically.
+- Whole-note decryption writes plaintext only when explicitly requested.
+- Hints are stored in encrypted file metadata. Treat hints as public/non-secret and make UI text clear about that.
 
 ## Crypto Notes
 
 - Current encryption uses WebCrypto PBKDF2-SHA512 plus AES-GCM-256 through `CryptoHelper2304`.
 - Salt and IV must remain random per encryption using `crypto.getRandomValues`.
 - Do not reuse an IV with the same derived key.
-- Future crypto formats must be versioned. Add a new branch rather than silently changing the meaning of existing `2.0` file data or inline `@v2` payloads.
+- Future crypto formats must be versioned. Add a new branch rather than silently changing the meaning of existing `2.0` file data.
 - If adding Argon2id or scrypt, keep mobile performance in mind. These KDFs are memory-hard and should be optional or benchmarked, not an untested forced default.
 - If KDF parameters become configurable, store the parameters needed for decryption in the encrypted payload metadata.
 
@@ -69,6 +67,7 @@ The README `Latest Changes > Unreleased` section also records the current change
 
 Use these checks after security-sensitive changes:
 
+- `npm test`
 - `npm run build`
 - `git diff --check`
 - `rg -n "^[[:space:]]*console\\." src --glob '!src/tools/**'`
@@ -83,6 +82,8 @@ to:
 - `<your-test-vault>/.obsidian/plugins/vault-encrypt/`
 
 ## Release Process
+
+Each GitHub release keeps its original assets. Choose a new version for changed builds.
 
 For normal GitHub releases:
 

@@ -131,29 +131,6 @@ export class SessionPasswordService{
 		return this.hasUnexpiredByKey( key );
 	}
 
-	public static putByPath( pw: PasswordAndHint, path:string ): void {
-		if (!SessionPasswordService.isActive){
-			return;
-		}
-
-		const key = SessionPasswordService.getPathCacheKey( path );
-
-		this.putByKey( key, pw );
-	}
-
-	public static peekByPath( path: string ) : PasswordAndHint {
-		if (!SessionPasswordService.isActive){
-			return SessionPasswordService.copyPasswordAndHint( SessionPasswordService.blankPasswordAndHint );
-		}
-
-		const key = SessionPasswordService.getPathCacheKey( path );
-		return this.getByKey( key, SessionPasswordService.blankPasswordAndHint );
-	}
-
-	public static getByPath( path: string ) : PasswordAndHint {
-		return SessionPasswordService.peekByPath( path );
-	}
-
 	public static async peekByPathAsync( path: string ) : Promise<PasswordAndHint> {
 		if (!SessionPasswordService.isActive){
 			return SessionPasswordService.copyPasswordAndHint( SessionPasswordService.blankPasswordAndHint );
@@ -161,28 +138,6 @@ export class SessionPasswordService{
 
 		const key = SessionPasswordService.getPathCacheKey( path );
 		return this.getByKey( key, SessionPasswordService.blankPasswordAndHint );
-	}
-
-	public static async getByPathAsync( path: string ) : Promise<PasswordAndHint> {
-		return SessionPasswordService.peekByPathAsync( path );
-	}
-
-	public static touchByPath( path:string ): boolean {
-		if (!SessionPasswordService.isActive){
-			return false;
-		}
-
-		const key = SessionPasswordService.getPathCacheKey( path );
-		return this.touchByKey( key );
-	}
-
-	public static hasUnexpiredByPath( path:string ): boolean {
-		if (!SessionPasswordService.isActive){
-			return false;
-		}
-
-		const key = SessionPasswordService.getPathCacheKey( path );
-		return this.hasUnexpiredByKey( key );
 	}
 
 	private static getPathCacheKey( path : string ) : string {
@@ -228,15 +183,6 @@ export class SessionPasswordService{
 		}
 
 		return expiredItems;
-	}
-
-	public static clearIfExpired() : boolean{
-		return this.clearExpired().length > 0;
-	}
-
-	public static markExpiryHandled(): void {
-		// Expiry is handled per cache entry. This method is retained for
-		// compatibility with older call sites.
 	}
 
 	public static clearForFile( file: TFile ) : void {

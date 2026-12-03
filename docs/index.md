@@ -8,7 +8,7 @@ nav_order: 1
 
 **Create Encrypted Notes Within Your [Obsidian.md](https://obsidian.md/) Vault**
 
-Vault Encrypt is a community plugin fork that lets you encrypt and decrypt your notes in [Obsidian](https://obsidian.md/). You can choose to encrypt an entire note or just selected text within a note.
+Vault Encrypt is a community plugin fork that lets you encrypt and decrypt whole notes in [Obsidian](https://obsidian.md/) as `.cenc` files.
 
 Encrypted notes are never decrypted to disk giving you peace-of-mind that the decrypted contents haven't been sync'd or backed up to external systems.
 
