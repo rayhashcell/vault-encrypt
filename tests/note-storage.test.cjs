@@ -11,6 +11,9 @@ class MarkdownView extends TextFileView {
     async save() { await this.write(this.getViewData()); }
 }
 
+// Obsidian adds Array.prototype.contains at runtime.
+Array.prototype.contains ??= function (item) { return this.includes(item); };
+
 const notices = [];
 const obsidian = {
     TextFileView, MarkdownView, Modal: class {},
@@ -166,4 +169,29 @@ test('conversion restores the original contents after a partial storage write', 
     await feature.convertNote(file);
     assert.match(notices.at(-1), /short write/);
     assert.deepEqual([...files], [['note.md', 'latest editor version']]);
+});
+
+test('a File-scope remembered password follows a renamed file', async t => {
+    SessionPasswordService.setLevel('filename');
+    t.after(() => SessionPasswordService.setLevel('vault'));
+    const file = { path: 'old/note.cenc', basename: 'note', extension: 'cenc', parent: { path: 'old' } };
+    SessionPasswordService.putByFile(credentials, file);
+
+    // Obsidian renames the TFile in place and reports the previous path.
+    Object.assign(file, { path: 'new/renamed.cenc', basename: 'renamed', parent: { path: 'new' } });
+    SessionPasswordService.moveForRenamedFile(file, 'old/note.cenc');
+
+    assert.deepEqual(await SessionPasswordService.peekByFile(file), credentials);
+    assert.equal((await SessionPasswordService.peekByPathAsync('old/note.cenc')).password, '');
+});
+
+test('lock and close forgets the password even though detaching clears the file', async () => {
+    const view = editing('secret');
+    const file = view.file;
+    SessionPasswordService.putByFile(credentials, file);
+    view.leaf.detach = () => { view.closed = true; view.file = null; };
+
+    await view.lockAndClose();
+    assert.equal(view.closed, true);
+    assert.equal((await SessionPasswordService.peekByFile(file)).password, '');
 });

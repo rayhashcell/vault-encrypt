@@ -8,3 +8,5 @@ has_children: true
 # User Guide
 
 Vault Encrypt stores whole encrypted notes as `.cenc` files. See [Whole Encrypted Notes](whole-encrypted-notes.md) for how to create, open, and convert them.
+
+Use **Vault Encrypt: Search vault files** to look up a file by keyword. For example, typing `alchemyKeys` finds `Main/RPC/alchemyKeys.csv` by name. Results are grouped by filename, folder path, then file content. Select a folder path and click or press Enter to reveal that folder in the file explorer. File results display the filename without its parent path. A value inside a CSV also matches. Its preview highlights the keyword and shows nearby text from the first matching line. Search starts when you type. The popup displays up to 50 results per query.

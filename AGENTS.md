@@ -49,6 +49,10 @@ The README `Latest Changes > Unreleased` section also records the current change
 - If adding Argon2id or scrypt, keep mobile performance in mind. These KDFs are memory-hard and should be optional or benchmarked, not an untested forced default.
 - If KDF parameters become configurable, store the parameters needed for decryption in the encrypted payload metadata.
 
+## Vault Search
+
+- Enumerate files only after the user enters a query. Search filenames and folder paths as separate results and read only Markdown, CSV, and TXT bodies. Keep search results in the open modal and do not persist an index.
+
 ## Mobile Notes
 
 - `manifest.json` currently has `"isDesktopOnly": false`; runtime code must avoid Node/Electron-only APIs.

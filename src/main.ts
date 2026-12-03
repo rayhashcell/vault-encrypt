@@ -1,4 +1,4 @@
-import { Notice, Plugin } from 'obsidian';
+import { Notice, Plugin, TFile } from 'obsidian';
 import VaultEncryptSettingsTab from './settings/VaultEncryptSettingsTab.ts';
 import { IVaultEncryptPluginSettings } from './settings/VaultEncryptPluginSettings.ts';
 import { IVaultEncryptPluginFeature } from './features/IVaultEncryptPluginFeature.ts';
@@ -6,8 +6,10 @@ import { SessionPasswordService } from './services/SessionPasswordService.ts';
 import FeatureConvertNote from './features/feature-convert-note/FeatureConvertNote.ts';
 import FeatureWholeNoteEncryptV2 from './features/feature-whole-note-encrypt/FeatureWholeNoteEncrypt.ts';
 import FeaturePasswordRotation from './features/feature-password-rotation/FeaturePasswordRotation.ts';
+import { VaultSearchModal } from './features/vault-search/VaultSearchModal.ts';
 import { DevConsole } from './services/DevConsole.ts';
 import {
+	createTranslator,
 	DEFAULT_SETTINGS_LANGUAGE,
 	normalizeSettingsLanguage,
 } from './i18n.ts';
@@ -42,12 +44,33 @@ export default class VaultEncrypt extends Plugin {
 		);
 		// End Settings
 
+		let searchModal: VaultSearchModal | undefined;
+		this.addCommand({
+			id: 'search-vault-files',
+			name: 'Search vault files',
+			hotkeys: [{ modifiers: ['Mod'], key: 'o' }],
+			callback: () => {
+				searchModal?.close();
+				searchModal = new VaultSearchModal(this.app, createTranslator(this.settings.settingsLanguage));
+				searchModal.open();
+			},
+		});
+		this.register(() => searchModal?.close());
+
 		this.addCommand({
 			id: 'vault-encrypt-clear-password-cache',
 			name: 'Clear Session Password Cache and Lock Notes',
 			icon: 'shield-ellipsis',
 			callback: async () => await this.clearPasswordCacheAndLockEncryptedNotes(),
 		});
+
+		this.registerEvent(
+			this.app.vault.on( 'rename', ( file, oldPath ) => {
+				if ( file instanceof TFile ){
+					SessionPasswordService.moveForRenamedFile( file, oldPath );
+				}
+			} )
+		);
 
 		this.registerInterval(
 			window.setInterval(
@@ -67,6 +90,7 @@ export default class VaultEncrypt extends Plugin {
 		this.enabledFeatures.forEach(async f => {
 			f.onunload();
 		});
+		SessionPasswordService.clear();
 		super.onunload();
 	}
 

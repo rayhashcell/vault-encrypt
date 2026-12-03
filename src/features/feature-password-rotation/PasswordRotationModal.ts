@@ -1,4 +1,4 @@
-import { App, Modal, Setting } from "obsidian";
+import { App, Modal, Notice, Setting } from "obsidian";
 import { UiHelper } from "../../services/UiHelper.ts";
 import { Translator } from "../../i18n.ts";
 import {
@@ -418,6 +418,12 @@ export class PasswordRotationModal extends Modal {
 					path: result.backupRoot,
 				}),
 			});
+			if ( result.successes.length > 0 ){
+				this.contentEl.createDiv({
+					cls: 'vault-encrypt-password-rotation-warning',
+					text: this.t('passwordRotation.result.backupOldPasswordWarning'),
+				});
+			}
 		}
 
 		if ( result.wasPrecheckBlocked ){
@@ -447,8 +453,40 @@ export class PasswordRotationModal extends Modal {
 		this.renderRollbacks(resultsEl, result);
 
 		const actionsEl = this.createActionsEl();
+		// Only offer deletion when every file rotated; otherwise the backups may
+		// still be needed to restore a failed or rolled-back file.
+		if ( result.backupRoot != null && result.successes.length > 0 && result.failures.length == 0 ){
+			this.createDeleteBackupsButton(actionsEl, result.backupRoot);
+		}
 		this.createActionButton(actionsEl, this.t('passwordRotation.button.backToSelection'), () => this.scanCandidates());
 		this.createActionButton(actionsEl, this.t('passwordRotation.button.close'), () => this.close(), { cta: true });
+	}
+
+	private createDeleteBackupsButton(containerEl: HTMLElement, backupRoot: string): void {
+		let confirming = false;
+		const buttonEl = this.createActionButton(
+			containerEl,
+			this.t('passwordRotation.button.deleteBackups'),
+			() => {
+				if ( !confirming ){
+					confirming = true;
+					buttonEl.setText(this.t('passwordRotation.button.confirmDeleteBackups'));
+					buttonEl.addClass('mod-warning');
+					return;
+				}
+				buttonEl.disabled = true;
+				this.service.deleteBackupRoot(backupRoot).then(() => {
+					buttonEl.setText(this.t('passwordRotation.button.backupsDeleted'));
+					buttonEl.removeClass('mod-warning');
+					new Notice(this.t('passwordRotation.notice.backupsDeleted', { path: backupRoot }));
+				}).catch(error => {
+					buttonEl.disabled = false;
+					new Notice(this.t('passwordRotation.notice.backupsDeleteFailed', {
+						reason: this.getErrorMessage(error),
+					}));
+				});
+			}
+		);
 	}
 
 	private renderSuccesses(containerEl: HTMLElement, result: PasswordRotationResult): void {

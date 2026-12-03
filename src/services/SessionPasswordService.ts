@@ -185,6 +185,24 @@ export class SessionPasswordService{
 		return expiredItems;
 	}
 
+	/**
+	 * Moves a file-scoped entry to the file's new path. Obsidian renames the
+	 * TFile in place, so the old key can only be derived from `oldPath`.
+	 */
+	public static moveForRenamedFile( file: TFile, oldPath: string ) : void {
+		const oldKey = SessionPasswordService.getPathCacheKey( oldPath );
+		const newKey = SessionPasswordService.getFileCacheKey( file );
+		if ( oldKey == newKey ){
+			return;
+		}
+		const entry = this.cache.getOrNull( oldKey );
+		if ( entry == null ){
+			return;
+		}
+		this.cache.removeKey( oldKey );
+		this.cache.put( newKey, entry );
+	}
+
 	public static clearForFile( file: TFile ) : void {
 		const key = SessionPasswordService.getFileCacheKey( file );
 		this.cache.removeKey( key );

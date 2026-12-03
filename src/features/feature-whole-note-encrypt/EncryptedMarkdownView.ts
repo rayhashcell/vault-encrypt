@@ -23,8 +23,6 @@ export class EncryptedMarkdownView extends MarkdownView {
 	
 	override allowNoFile = false;
 
-	origFile:TFile | null; // used resync password cache when renaming the file
-
 	constructor(leaf: WorkspaceLeaf, settings: IVaultEncryptPluginSettings) {
 		super(leaf);
 		this.pluginSettings = settings;
@@ -185,7 +183,6 @@ export class EncryptedMarkdownView extends MarkdownView {
 			
 			this.isLoadingFileInProgress = true;
 			try{
-				this.origFile = file;
 				await super.onLoadFile(file);
 				this.isSavingEnabled = true;
 			}finally{
@@ -221,17 +218,6 @@ export class EncryptedMarkdownView extends MarkdownView {
 		await super.onUnloadFile(file);
 	}    
 	
-	override async onRename(file: TFile): Promise<void> {
-		if (this.origFile){
-			SessionPasswordService.clearForFile( this.origFile );
-		}    
-
-		if (this.passwordAndHint!=null){
-			SessionPasswordService.putByFile( this.passwordAndHint, file );
-		}    
-		await super.onRename(file);    
-	}    
-
 
 	override getViewData(): string {
 		return this.ciphertextForSave ?? super.getViewData();
@@ -342,9 +328,11 @@ export class EncryptedMarkdownView extends MarkdownView {
 	}
 
 	async lockAndClose() {
+		// Detaching unloads the view, which clears this.file.
+		const file = this.file;
 		await this.detachSafely();
-		if ( this.file != null ){
-			SessionPasswordService.clearForFile( this.file );
+		if ( file != null ){
+			SessionPasswordService.clearForFile( file );
 		}
 	}
 

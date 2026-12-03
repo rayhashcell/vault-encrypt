@@ -14,6 +14,7 @@ Vault Encrypt keeps the original goal of editing encrypted notes in Obsidian whi
 - During normal encrypted-note editing, decrypted whole-note contents are not written back to disk.
 - Passwords can be remembered only in memory for the current Obsidian session.
 - Password hints are public metadata. Do not put secrets in hints.
+- Encrypting an existing Markdown note does not erase earlier plaintext copies. Obsidian's File Recovery core plugin keeps snapshots of `.md` files, and sync or backup tools may keep file history. Clear those after converting a sensitive note.
 - If you forget a password, Vault Encrypt cannot recover the encrypted content.
 - The crypto implementation has not been independently audited. Keep your own backups.
 
@@ -45,6 +46,10 @@ Compared with the `meld-cp-main` fork base, Vault Encrypt focuses on these funct
 - Lock and close all open encrypted notes from the command palette or ribbon.
 - Reject unsupported encrypted file versions with a controlled user-facing failure.
 
+### Keyword Search
+
+Press `Cmd+O` on macOS or `Ctrl+O` on Windows/Linux to search. Type a keyword to match filenames and folder paths across the vault and text inside Markdown, CSV, and TXT files. Results are grouped by filename, path, and file content, in that order. File results show the filename and, for content matches, the highlighted excerpt. Each matching folder appears once. Click or press Enter on a folder to reveal it in the file explorer, or on a file to open it. Encrypted notes match by filename only. Use the arrow keys to select a result and Esc to close. If another command already uses the shortcut, reassign it to **Vault Encrypt: Search vault files** in Settings → Hotkeys.
+
 ### Remembered Passwords
 
 - Remember successfully used passwords in memory only.
@@ -65,7 +70,7 @@ Compared with the `meld-cp-main` fork base, Vault Encrypt focuses on these funct
 - Select individual files, whole folders, or all found candidates.
 - Rotate selected items from an old password to a new password.
 - Apply one new public hint across all rotated encrypted payloads.
-- Create ciphertext-preserving backups under `AA Vault Encrypt Backups/Password Rotation`.
+- Create ciphertext-preserving backups under `AA Vault Encrypt Backups/Password Rotation`. The old password still opens them. When every selected file rotates, the result step can permanently delete that run's backup folder.
 - Detect files changed after precheck and skip them.
 - Roll back files already modified if a later write fails.
 - Refresh remembered-password cache after successful rotation.
@@ -90,6 +95,7 @@ Recovery creates new Markdown files. An existing destination, an invalid file or
 
 | Command | Purpose |
 | --- | --- |
+| Search vault files | Search filenames, paths, and text on demand. |
 | Create new encrypted note | Create a new `.cenc` encrypted note. |
 | Lock and Close all open encrypted notes | Save, lock, and close encrypted note views. |
 | Clear Session Password Cache and Lock Notes | Clear remembered passwords and lock open encrypted notes. |

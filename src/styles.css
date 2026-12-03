@@ -219,3 +219,114 @@ div[data-type="vault-encrypted-view"] .view-content {
 }
 
 /* END FEATURE PASSWORD ROTATION */
+
+.vault-encrypt-search {
+  --no-tooltip: true;
+}
+
+.vault-encrypt-search .prompt-input-container {
+  position: relative;
+  align-items: center;
+}
+
+.vault-encrypt-search input.prompt-input {
+  padding-inline: 42px;
+}
+
+.vault-encrypt-search-icon,
+.vault-encrypt-search-close {
+  position: absolute;
+}
+
+.vault-encrypt-search-icon {
+  inset-inline-start: 16px;
+  display: flex;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.vault-encrypt-search-close {
+  inset-inline-end: var(--size-4-3);
+}
+
+.vault-encrypt-search-results {
+  padding: 0 var(--size-4-3) var(--size-4-2);
+}
+
+.vault-encrypt-search-results:empty {
+  display: none;
+}
+
+.vault-encrypt-search-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-3) var(--size-4-2) var(--size-4-1);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+}
+
+.vault-encrypt-search-heading::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.vault-encrypt-search-results .suggestion-item {
+  position: relative;
+  display: block;
+  padding: 7px 10px;
+  border-radius: var(--radius-s);
+  white-space: normal;
+  cursor: pointer;
+}
+
+.vault-encrypt-search-results .suggestion-item + .suggestion-item::before {
+  content: "";
+  position: absolute;
+  inset: 0 10px auto;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.vault-encrypt-search-results .suggestion-item.is-selected {
+  background-color: var(--background-modifier-active-hover);
+  background-color: color-mix(in srgb, var(--interactive-accent) 32%, var(--background-primary));
+  box-shadow: inset 3px 0 var(--interactive-accent);
+}
+
+.vault-encrypt-search-title {
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+  overflow-wrap: anywhere;
+}
+
+.vault-encrypt-search-snippet {
+  margin-top: 5px;
+  border-inline-start: 2px solid var(--background-modifier-border);
+  padding-inline-start: 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.vault-encrypt-search-results mark {
+  border-radius: 2px;
+  background-color: var(--text-highlight-bg, rgba(222, 170, 47, 0.32));
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.vault-encrypt-search-snippet,
+.vault-encrypt-search-status {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.vault-encrypt-search-results .is-selected .vault-encrypt-search-snippet {
+  color: var(--text-normal);
+}
+
+.vault-encrypt-search-status:not(:empty) {
+  padding: var(--size-4-2) var(--size-4-4);
+}

@@ -47,6 +47,8 @@ This feature opens a text window and saves your note to an encrypted `.cenc` fil
 
 ## To Encrypt or Decrypt an Existing Note
 
+> Encrypting a note replaces its file contents, but earlier plaintext copies can remain elsewhere. Obsidian's File Recovery core plugin keeps snapshots of `.md` files, and sync or backup tools may keep file history. After you encrypt a sensitive note, clear File Recovery snapshots with Settings → File recovery → Clear history (this deletes snapshots for every note), and clear any sync or backup history you rely on.
+
 ### Option 1: Use the Right-Click Menu
 
 1. Go to **Files** by clicking the **Files** icon ![files](assets/fil_ico.png). 

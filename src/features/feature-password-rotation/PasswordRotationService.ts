@@ -153,6 +153,35 @@ export class PasswordRotationService {
 		return result;
 	}
 
+	/**
+	 * Permanently deletes one run's backup folder, bypassing the trash so old
+	 * ciphertext does not linger there, then prunes now-empty backup parents.
+	 */
+	public async deleteBackupRoot(backupRoot: string): Promise<void> {
+		const normalizedRoot = normalizePath(backupRoot);
+		if ( !this.isBackupPath(normalizedRoot) ){
+			throw new Error(`Refusing to delete a folder outside ${PasswordRotationService.BACKUP_ROOT}`);
+		}
+
+		const adapter = this.app.vault.adapter;
+		if ( await adapter.exists(normalizedRoot, true) ){
+			await adapter.rmdir(normalizedRoot, true);
+		}
+
+		let parentPath = this.getParentPath(normalizedRoot);
+		while ( parentPath.length > 0 ){
+			if ( !(await adapter.exists(parentPath, true)) ){
+				break;
+			}
+			const listing = await adapter.list(parentPath);
+			if ( listing.files.length > 0 || listing.folders.length > 0 ){
+				break;
+			}
+			await adapter.rmdir(parentPath, false);
+			parentPath = this.getParentPath(parentPath);
+		}
+	}
+
 	private async precheck(
 		candidates: PasswordRotationCandidate[],
 		credentials: PasswordRotationCredentials,

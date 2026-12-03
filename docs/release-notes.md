@@ -12,6 +12,14 @@ Please report bugs and feature requests through this repository's issue tracker.
 
 Historical release entries below may reference the upstream project they came from.
 
+## v3.0.2
+
+* Added on-demand keyword search for vault filenames, folder paths, and Markdown, CSV, and TXT content. Open it with Cmd+O or Ctrl+O.
+* Remembered passwords in File scope now follow renamed files and folders, including notes that are not open.
+* Lock & Close always forgets the note's remembered password, and disabling the plugin clears all remembered passwords.
+* Password rotation warns that its backups still open with the old password. When every selected file rotates, the result step can permanently delete that run's backups.
+* Documented that File Recovery snapshots and sync history can keep plaintext copies of a note that was later encrypted.
+
 ## v3.0.1
 
 ### Breaking Changes
