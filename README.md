@@ -48,7 +48,7 @@ Compared with the `meld-cp-main` fork base, Vault Encrypt focuses on these funct
 
 ### Keyword Search
 
-Press `Cmd+O` on macOS or `Ctrl+O` on Windows/Linux to search. Type a keyword to match filenames and folder paths across the vault and text inside Markdown, CSV, and TXT files. Results are grouped by filename, path, and file content, in that order. File results show the filename and, for content matches, the highlighted excerpt. Each matching folder appears once. Click or press Enter on a folder to reveal it in the file explorer, or on a file to open it. Encrypted notes match by filename only. Use the arrow keys to select a result and Esc to close. If another command already uses the shortcut, reassign it to **Vault Encrypt: Search vault files** in Settings → Hotkeys.
+Press `Cmd+O` on macOS or `Ctrl+O` on Windows/Linux to search. Type a keyword to match filenames and folder paths across the vault and text inside Markdown, CSV, and TXT files. Results are grouped by filename, path, and file content, in that order. File results show the filename and, for content matches, the highlighted excerpt. Each matching folder appears once. Click or press Enter on a file to open it and reveal its parent folder in the file explorer. A folder result takes you directly to that folder. Encrypted notes match by filename only. Use the arrow keys to select a result and Esc to close. If another command already uses the shortcut, reassign it to **Vault Encrypt: Search vault files** in Settings → Hotkeys.
 
 ### Remembered Passwords
 

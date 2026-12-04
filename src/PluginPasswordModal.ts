@@ -41,6 +41,7 @@ export default class PluginPasswordModal extends Modal {
 		const { contentEl } = this;
 
 		contentEl.empty();
+		contentEl.addClass('vault-encrypt-password-modal');
 
 		this.invalidate();
 

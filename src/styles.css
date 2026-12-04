@@ -13,6 +13,20 @@ div[data-type="vault-encrypted-view"] .view-content {
 
 /* END FEATURE ENCRYPTED MD */
 
+.is-phone .vault-encrypt-password-modal .setting-item-control button[aria-pressed] {
+  order: 1;
+  flex: 0 0 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.is-phone .vault-encrypt-password-modal .setting-item-control input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* FEATURE PASSWORD ROTATION */
 
 .vault-encrypt-password-rotation-modal-container {

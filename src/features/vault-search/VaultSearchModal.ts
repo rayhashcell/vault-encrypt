@@ -5,7 +5,7 @@ import { RESULT_LIMIT, searchVault, type SearchHit } from './searchVault.ts';
 // Obsidian uses this core plugin action when revealing a breadcrumb folder.
 type AppWithFileExplorer = App & {
 	internalPlugins: {
-		getEnabledPluginById(id: 'file-explorer'): { revealInFolder(folder: TFolder): Promise<void> } | null;
+		getEnabledPluginById(id: 'file-explorer'): { revealInFolder(target: TFile | TFolder): Promise<void> } | null;
 	};
 };
 
@@ -141,15 +141,27 @@ export class VaultSearchModal extends Modal {
 
 	private async openResult(target: TFile | TFolder): Promise<void> {
 		this.close();
-		try {
-			if (target instanceof TFile) {
-				await this.app.workspace.getLeaf(false).openFile(target);
-				return;
-			}
+		const file = target instanceof TFile ? target : null;
+		const leaf = file ? this.app.workspace.getLeaf(false) : null;
 
+		// The explorer has no selectable vault root. Reveal a root-level file directly.
+		const location = file?.parent && !file.parent.isRoot() ? file.parent : target;
+		try {
 			const explorer = (this.app as AppWithFileExplorer).internalPlugins.getEnabledPluginById('file-explorer');
-			if (explorer) await explorer.revealInFolder(target);
-			else new Notice(this.t('search.explorerDisabled'));
+			if (explorer) {
+				await explorer.revealInFolder(location);
+				// The explorer focuses its own pane on the next frame. Open the file after that.
+				if (file) await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+			} else {
+				new Notice(this.t('search.explorerDisabled'));
+			}
+		} catch {
+			new Notice(this.t('search.revealFailed', { path: location.path }));
+		}
+
+		if (!file || !leaf) return;
+		try {
+			await leaf.openFile(file, { active: true });
 		} catch {
 			new Notice(this.t('search.openFailed', { path: target.path }));
 		}

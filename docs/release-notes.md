@@ -12,6 +12,11 @@ Please report bugs and feature requests through this repository's issue tracker.
 
 Historical release entries below may reference the upstream project they came from.
 
+## v3.0.3
+
+* On phones, the password visibility button now sits to the right of the input, leaving more room to enter a password.
+* Opening a search result also reveals its parent folder in the file explorer. Root-level files are highlighted directly.
+
 ## v3.0.2
 
 * Added on-demand keyword search for vault filenames, folder paths, and Markdown, CSV, and TXT content. Open it with Cmd+O or Ctrl+O.
