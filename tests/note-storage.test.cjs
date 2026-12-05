@@ -28,6 +28,8 @@ const bundle = esbuild.buildSync({
         resolveDir: path.join(__dirname, '../src'),
         contents: [
             "export { EncryptedMarkdownView } from './features/feature-whole-note-encrypt/EncryptedMarkdownView.ts';",
+            "export { default as WholeNote } from './features/feature-whole-note-encrypt/FeatureWholeNoteEncrypt.ts';",
+            "export { default as PasswordModal } from './PluginPasswordModal.ts';",
             "export { default as ConvertNote } from './features/feature-convert-note/FeatureConvertNote.ts';",
             "export { SessionPasswordService } from './services/SessionPasswordService.ts';",
         ].join('\n'),
@@ -39,7 +41,7 @@ new Function('module', 'require', bundle.outputFiles[0].text)(plugin, id => {
     assert.equal(id, 'obsidian');
     return obsidian;
 });
-const { EncryptedMarkdownView, ConvertNote, SessionPasswordService } = plugin.exports;
+const { EncryptedMarkdownView, WholeNote, PasswordModal, ConvertNote, SessionPasswordService } = plugin.exports;
 const credentials = { password: 'fixture password', hint: '' };
 
 function readNote(data, password = credentials.password) {
@@ -63,6 +65,49 @@ function editing(text) {
     view.write = async data => { view.persisted = data; };
     return view;
 }
+
+test('encrypted creation publishes only complete ciphertext and the same path can be retried', async t => {
+    t.mock.method(PasswordModal.prototype, 'openAsync', async () => credentials);
+    const files = new Map();
+    let writeMode = 'empty';
+    const vault = {
+        adapter: {
+            exists: async path => files.has(path),
+            remove: async path => files.delete(path),
+        },
+        async create(path, data) {
+            assert.ok(path.startsWith('Work/'));
+            assert.ok(!path.endsWith('.cenc'));
+            files.set(path, writeMode === 'empty' ? '' : data);
+            if (writeMode === 'error') throw Error('storage write failed');
+            return { path };
+        },
+        read: async file => files.get(file.path),
+        async rename(file, path) {
+            if (files.has(path)) throw Error('already exists');
+            files.set(path, files.get(file.path));
+            files.delete(file.path);
+            file.path = path;
+        },
+    };
+    const feature = new WholeNote();
+    feature.plugin = { app: { vault } };
+    feature.settings = { settingsLanguage: 'en' };
+    const path = 'Work/note.cenc';
+    await assert.rejects(feature.createEncryptedNote(path), /fully written/);
+    assert.equal(files.size, 0);
+
+    writeMode = 'error';
+    await assert.rejects(feature.createEncryptedNote(path), /storage write failed/);
+    assert.equal(files.size, 0);
+
+    writeMode = 'complete';
+    assert.equal((await feature.createEncryptedNote(path)).path, path);
+    const ciphertext = files.get(path);
+    assert.equal(readNote(ciphertext), '');
+    await assert.rejects(feature.createEncryptedNote(path), /already exists/);
+    assert.deepEqual([...files], [[path, ciphertext]]);
+});
 
 test('JSON objects and JSON primitives survive save and close', async () => {
     const view = editing('{"answer":42}');

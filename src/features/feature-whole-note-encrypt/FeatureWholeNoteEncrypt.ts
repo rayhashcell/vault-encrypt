@@ -25,9 +25,8 @@ export default class FeatureWholeNoteEncryptV2 implements IVaultEncryptPluginFea
 			await this.processCreateNewEncryptedNoteCommand( this.getDefaultFileFolder() );
 		});
 
-		this.plugin.addRibbonIcon( 'book-lock', 'Lock and Close all open encrypted notes', async (ev)=>{
-			await this.processLockAndCloseAllEncryptedNotesCommand();
-		});
+		this.plugin.addRibbonIcon('book-lock', 'Lock and Close all open encrypted notes',
+			() => plugin.clearPasswordCacheAndLockEncryptedNotes());
 
 		this.plugin.addCommand({
 			id: 'vault-encrypt-create-new-note',
@@ -36,13 +35,6 @@ export default class FeatureWholeNoteEncryptV2 implements IVaultEncryptPluginFea
 			callback: async () => await this.processCreateNewEncryptedNoteCommand( this.getDefaultFileFolder() ),
 		});
 
-		this.plugin.addCommand({
-			id: 'vault-encrypt-close-and-forget',
-			name: 'Lock and Close all open encrypted notes',
-			icon: 'book-lock',
-			callback: async () => await this.processLockAndCloseAllEncryptedNotesCommand(),
-		});
-		
 		this.plugin.registerEvent(
 			this.plugin.app.workspace.on( 'file-menu', (menu, file) => {
 				if (file instanceof TFolder){
@@ -166,16 +158,6 @@ export default class FeatureWholeNoteEncryptV2 implements IVaultEncryptPluginFea
 
 	}
 
-	private async processLockAndCloseAllEncryptedNotesCommand(): Promise<void> {
-		const lockedCount = await this.lockAndCloseAllEncryptedNotes();
-		const itemsCleared = SessionPasswordService.clear();
-		new Notice(
-			lockedCount > 0
-				? `Locked encrypted notes: ${lockedCount}. Remembered passwords cleared: ${itemsCleared}.`
-				: `Remembered passwords cleared: ${itemsCleared}.`
-		);
-	}
-
 	public async lockAndCloseAllEncryptedNotes(): Promise<number> {
 		// loop through all open leaves
 		const leaves = this.plugin.app.workspace.getLeavesOfType( EncryptedMarkdownView.VIEW_TYPE );
@@ -232,8 +214,18 @@ export default class FeatureWholeNoteEncryptV2 implements IVaultEncryptPluginFea
 		
 		const newFilename = moment().format( `[Untitled] YYYYMMDD hhmmss[.${ENCRYPTED_FILE_EXTENSION_DEFAULT}]`);
 		const newFilepath = normalizePath( parentFolder.path + "/" + newFilename );
+		try {
+			const file = await this.createEncryptedNote(newFilepath);
+			if (file) await this.plugin.app.workspace.getLeaf(true).openFile(file);
+		} catch (error) {
+			new Notice(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	async createEncryptedNote(newFilepath: string): Promise<TFile | null> {
+		if (!newFilepath.endsWith("." + ENCRYPTED_FILE_EXTENSION_DEFAULT)) throw new Error("Expected a .cenc path");
 		const t = this.t();
-		
+
 		const pwm = new PluginPasswordModal(
 			this.plugin.app,
 			t('modal.title.providePasswordForEncryption'),
@@ -247,21 +239,26 @@ export default class FeatureWholeNoteEncryptV2 implements IVaultEncryptPluginFea
 		try{
 			pwh = await pwm.openAsync();
 		}catch(e){
-			return; // cancelled
+			return null; // cancelled
 		}
 
-		// create the new file
-		const fileData = await FileDataHelper.encrypt( pwh.password, pwh.hint, '' )
-		const fileContents = JsonFileEncoding.encode( fileData );
-		const file = await this.plugin.app.vault.create( newFilepath, fileContents );
-		
-		// cache the password
-		SessionPasswordService.putByFile( pwh, file );
+		const vault = this.plugin.app.vault;
+		const ciphertext = JsonFileEncoding.encode(await FileDataHelper.encrypt(pwh.password, pwh.hint, ''));
+		const folder = newFilepath.slice(0, newFilepath.lastIndexOf('/') + 1);
+		const stagingPath = folder + 'vault-encrypt-' + crypto.randomUUID() + '.tmp';
+		let file: TFile;
+		try {
+			// Publish the note only after the storage adapter can read back the full ciphertext.
+			file = await vault.create(stagingPath, ciphertext);
+			if (!file || await vault.read(file) !== ciphertext) throw new Error(t('note.create.incompleteWrite'));
+			await vault.rename(file, newFilepath);
+		} catch (error) {
+			if (await vault.adapter.exists(stagingPath)) await vault.adapter.remove(stagingPath);
+			throw error;
+		}
 
-		// open the file
-		const leaf = this.plugin.app.workspace.getLeaf( true );
-		await leaf.openFile( file );
-
+		SessionPasswordService.putByFile(pwh, file);
+		return file;
 	}
 
 	onunload() {

@@ -46,6 +46,10 @@ Compared with the `meld-cp-main` fork base, Vault Encrypt focuses on these funct
 - Lock and close all open encrypted notes from the command palette or ribbon.
 - Reject unsupported encrypted file versions with a controlled user-facing failure.
 
+Other plugins can call `createEncryptedNote(path)` on the enabled Vault Encrypt plugin with a vault-relative `.cenc` path. It shows the password dialog, writes the encrypted note, and returns its `TFile`. Cancelling returns `null` and leaves the path unused. The caller can open the returned file in its own pane.
+
+Creation verifies the ciphertext before moving it to the requested path. An incomplete write rejects the call so the caller can retry with the same filename.
+
 ### Keyword Search
 
 Press `Cmd+O` on macOS or `Ctrl+O` on Windows/Linux to search. Type a keyword to match filenames and folder paths across the vault and text inside Markdown, CSV, and TXT files. Results are grouped by filename, path, and file content, in that order. File results show the filename and, for content matches, the highlighted excerpt. Each matching folder appears once. Click or press Enter on a file to open it and reveal its parent folder in the file explorer. A folder result takes you directly to that folder. Encrypted notes match by filename only. Use the arrow keys to select a result and Esc to close. If another command already uses the shortcut, reassign it to **Vault Encrypt: Search vault files** in Settings → Hotkeys.
@@ -97,8 +101,7 @@ Recovery creates new Markdown files. An existing destination, an invalid file or
 | --- | --- |
 | Search vault files | Search filenames, paths, and text on demand. |
 | Create new encrypted note | Create a new `.cenc` encrypted note. |
-| Lock and Close all open encrypted notes | Save, lock, and close encrypted note views. |
-| Clear Session Password Cache and Lock Notes | Clear remembered passwords and lock open encrypted notes. |
+| lock all and clear password cache | Save, lock, and close all open encrypted notes, then clear all remembered passwords. |
 | Convert to or from an Encrypted note | Convert active Markdown notes to `.cenc`, or decrypt `.cenc` notes back to Markdown. |
 | Rotate selected encrypted passwords | Open the batch password rotation wizard. |
 

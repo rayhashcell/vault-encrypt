@@ -12,6 +12,11 @@ Please report bugs and feature requests through this repository's issue tracker.
 
 Historical release entries below may reference the upstream project they came from.
 
+## v3.0.4
+
+* Merged the two lock-all commands into `lock all and clear password cache`. Existing hotkeys for the clear-cache command still work.
+* Added `createEncryptedNote(path)` for other plugins. Vault Encrypt reads back the ciphertext before moving a new note to its final `.cenc` path, so an incomplete write can be retried with the same filename.
+
 ## v3.0.3
 
 * On phones, the password visibility button now sits to the right of the input, leaving more room to enter a password.

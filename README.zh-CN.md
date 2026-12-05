@@ -46,6 +46,10 @@ Vault Encrypt 保留了在 Obsidian 中编辑加密笔记的核心目标，同�
 - 通过命令面板或 ribbon 按钮锁定并关闭所有已打开的加密笔记。
 - 遇到不支持的加密文件版本时，给出受控失败提示并停止打开。
 
+其他插件可以调用已启用的 Vault Encrypt 实例上的 `createEncryptedNote(path)`，传入相对于笔记库的 `.cenc` 路径。确认密码后会写入加密笔记并返回 `TFile`，取消则返回 `null`，不会创建文件。调用方可以选择在哪个页面打开笔记。
+
+创建时会先读回核对密文，再将文件移到指定路径。写入不完整时，调用会报错，可用原文件名重试。
+
 ### 关键词搜索
 
 按 `⌘O`（Windows/Linux 为 `Ctrl+O`），输入关键词即可搜索库内的文件名和文件夹路径，以及 Markdown、CSV、TXT 的正文。结果依次按文件名、路径和正文匹配分组。文件名匹配只显示文件名，正文匹配另附高亮关键词的原文片段。点击文件或按回车会打开文件，并在左侧文件列表中定位到它的父文件夹。文件夹结果只显示一次，选中后直接定位到该文件夹。加密笔记仅按文件名匹配。按方向键选择，回车打开文件，Esc 关闭。如果快捷键已被其他命令占用，可在「设置 → 快捷键」中将它分配给 **Vault Encrypt: Search vault files**。
@@ -97,8 +101,7 @@ Vault Encrypt 保留了在 Obsidian 中编辑加密笔记的核心目标，同�
 | --- | --- |
 | Search vault files | 按需搜索文件名、路径和正文。 |
 | Create new encrypted note | 创建新的 `.cenc` 加密笔记。 |
-| Lock and Close all open encrypted notes | 保存、锁定并关闭加密笔记视图。 |
-| Clear Session Password Cache and Lock Notes | 清除记住的密码，并锁定已打开的加密笔记。 |
+| lock all and clear password cache | 保存、锁定并关闭所有已打开的加密笔记，然后清空本次会话记住的全部密码。 |
 | Convert to or from an Encrypted note | 将当前 Markdown 转换为 `.cenc`，或将 `.cenc` 解密回 Markdown。 |
 | Rotate selected encrypted passwords | 打开批量密码修改向导。 |
 

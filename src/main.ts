@@ -59,9 +59,9 @@ export default class VaultEncrypt extends Plugin {
 
 		this.addCommand({
 			id: 'vault-encrypt-clear-password-cache',
-			name: 'Clear Session Password Cache and Lock Notes',
+			name: 'lock all and clear password cache',
 			icon: 'shield-ellipsis',
-			callback: async () => await this.clearPasswordCacheAndLockEncryptedNotes(),
+			callback: () => this.clearPasswordCacheAndLockEncryptedNotes(),
 		});
 
 		this.registerEvent(
@@ -92,6 +92,11 @@ export default class VaultEncrypt extends Plugin {
 		});
 		SessionPasswordService.clear();
 		super.onunload();
+	}
+
+	/** Creates an encrypted note at a vault-relative path. Cancellation leaves the vault unchanged. */
+	public createEncryptedNote(path: string): Promise<TFile | null> {
+		return this.wholeNoteEncryptFeature.createEncryptedNote(path);
 	}
 
 	public async clearPasswordCacheAndLockEncryptedNotes(): Promise<void> {
